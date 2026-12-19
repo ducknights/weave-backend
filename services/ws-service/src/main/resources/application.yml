@@ -29,6 +29,13 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
+    listener:
+      simple:
+        # PushConsumer 不做显式 ack；推送是尽力而为，失败只记日志
+        acknowledge-mode: auto
+        concurrency: 3
+        max-concurrency: 10
+        prefetch: 10
 
 # 管理端口：健康检查 / actuator / 未来的运维接口
 server:

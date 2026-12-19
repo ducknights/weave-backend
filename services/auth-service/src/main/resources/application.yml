@@ -61,7 +61,8 @@ spring:
       mandatory: true # 消息路由失败时返回给生产者
     listener:
       simple:
-        acknowledge-mode: manual # 手动确认
+        # 本服务没有监听器，保持 auto 更符合默认语义
+        acknowledge-mode: auto
         retry:
           enabled: true # 开启重试
           max-attempts: 3 # 最大重试次数

@@ -35,8 +35,14 @@ spring:
     publisher-returns: true
     template:
       mandatory: true
-    # 通知落库需要"处理成功才确认"，手动 ACK 由 RabbitListenerConfig 里的独立工厂显式指定；
-    # Boot 的 spring.rabbitmq.listener.simple.* 不会应用到 starter 自定义的默认工厂上。
+    listener:
+      simple:
+        # 默认工厂给 PostActionNotificationConsumer 用（不做显式 ack）
+        acknowledge-mode: auto
+        concurrency: 3
+        max-concurrency: 10
+        prefetch: 10
+    # 落库/推送任务需要"处理成功才确认"，其 MANUAL 工厂在 RabbitListenerConfig 里单独声明
 
 server:
   port: 4320
