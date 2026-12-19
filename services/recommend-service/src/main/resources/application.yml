@@ -40,8 +40,8 @@ spring:
     publisher-returns: true # 发送返回
     template:
       mandatory: true # 消息路由失败时返回给生产者
-    # 行为消费者的手动 ACK 由 RabbitListenerConfig 单独声明的容器工厂负责
-    # （starter 中共享的工厂是 AUTO 模式，不会读取 spring.rabbitmq.listener.simple.*）
+    # 行为消费者的手动 ACK 由 RabbitListenerConfig 单独声明的容器工厂负责；
+    # starter 不再自定义工厂，默认工厂读取 spring.rabbitmq.listener.simple.*
 server:
   port: 4800
 

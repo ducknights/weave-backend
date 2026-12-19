@@ -25,10 +25,16 @@ spring:
       mandatory: true # 消息路由失败时返回给生产者
     listener:
       simple:
-        acknowledge-mode: manual # 手动确认
+        # 消费者不做显式 ack，必须 auto
+        acknowledge-mode: auto
+        concurrency: 3
+        max-concurrency: 10
+        prefetch: 10
         retry:
           enabled: true # 开启重试
           max-attempts: 3 # 最大重试次数
+        # 重试耗尽后拒绝并进死信，避免无限重回队列
+        default-requeue-rejected: false
 
 server:
   port: 4600
