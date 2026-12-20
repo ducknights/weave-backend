@@ -190,27 +190,6 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(postActionDlq3).to(dlxExchange).with(MQueue.POST_ACTION_DLQ_ROUTING_KEY);
     }
 
-    // 帖子行为队列 4：只给通知用，与计数 / 推荐 / 我的点赞互不影响
-    @Bean
-    public Queue postActionQueue4() {
-        return durableQueueWithDlq(MQueue.POST_ACTION_QUEUE_4, MQueue.POST_ACTION_DLQ_ROUTING_KEY);
-    }
-
-    @Bean
-    public Binding postActionBinding4(Queue postActionQueue4, TopicExchange topicExchange) {
-        return BindingBuilder.bind(postActionQueue4).to(topicExchange).with(MQueue.POST_ACTION_ROUTING_KEY);
-    }
-
-    @Bean
-    public Queue postActionDlq4() {
-        return QueueBuilder.durable(MQueue.POST_ACTION_DLQ_4).build();
-    }
-
-    @Bean
-    public Binding postActionDlqBinding4(Queue postActionDlq4, TopicExchange dlxExchange) {
-        return BindingBuilder.bind(postActionDlq4).to(dlxExchange).with(MQueue.POST_ACTION_DLQ_ROUTING_KEY);
-    }
-
     // 帖子同步队列
 
     @Bean
