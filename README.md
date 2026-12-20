@@ -213,6 +213,7 @@ weave-backend/
 │   ├── direct-upload-evaluation.md           # 直传方案评估
 │   ├── draft-post-merge-evaluation.md        # 草稿服务合并评估
 │   ├── post-content-merge-plan.md            # draft/post 领域真合并方案（单聚合/单状态机，已落地）
+│   ├── upload-tmp-promotion.md               # 上传链路：tmp/ 前缀 + 确认转正 + 桶生命周期
 │   ├── manual-todo.md                        # 推荐服务手动验收清单
 │   ├── notification-evaluation.md            # 通知功能可行性评估（含 11 个现有缺陷）
 │   ├── message-service-refactor-plan.md      # chat → message 改名 + 私信/通知双域拆分方案
@@ -288,7 +289,7 @@ CREATE DATABASE IF NOT EXISTS `weave-recommend` DEFAULT CHARACTER SET utf8mb4;
 | `weave-auth` | `users` | 按实体 `UserAuthDto` 建表（仓库未附带 DDL） |
 | `weave-user` | `user_info`、`user_relations`、`user_actions` | 按 `user-service` 实体建表 |
 | `weave-post` | `post`、`post_resource` | 老基线按 `post-service` 实体建表；再执行 [docs/sql/post-content-merge.sql](docs/sql/post-content-merge.sql) 统一草稿态 |
-| `weave-post` | `draft_upload_record` | 保留直传登记表（[docs/sql/content-single-db.sql](docs/sql/content-single-db.sql)）；`draft`/`draft_resource` 已并入 `post`/`post_resource`，迁移后旧表改名为 `*_legacy_*` |
+| `weave-post` | `file_object_record` | 直传改造后取代 `draft_upload_record`，执行 [docs/sql/upload-tmp-promotion.sql](docs/sql/upload-tmp-promotion.sql)；旧表改名为 `draft_upload_record_legacy_*` 留存 |
 | `weave-club` | `clubs`、`members`、`activities` | 按 `club-service` 实体建表 |
 | `weave-message` | `im_conversation`、`im_conversation_member`、`im_message`、`notification` | 执行 [docs/sql/message-service.sql](docs/sql/message-service.sql)（含从 `weave-chat` 重命名的迁移） |
 | `weave-recommend` | `user_action` | 见 [docs/manual-todo.md](docs/manual-todo.md) 第 2 节（含索引） |
@@ -543,7 +544,7 @@ python -m src.server               # 启动 gRPC 服务（6666）并注册到 Na
 1. **认证只做一次，下游只信签名头** —— 网关 `JwtFilter` 解析 Token 后签名，下游 `HeaderFilter` 验签，避免每个服务重复解析 JWT，也防止外部直接伪造用户头。全程不查 Redis：登录信息都放在 token 里，鉴权是无状态的。WebSocket 直连 4302、不经过网关，握手时用同一套规则自校验（签名 + 过期），同样不依赖 Redis。
 2. **布隆过滤器挡「一定不存在」的 ID** —— 三层兜底：ID 形状校验（过滤 `/api/post/hot` 这类静态段）、预热就绪标记（`bloom:<resource>:ready`）、`off / shadow / enforce` 三档模式；实时写入跟随事务提交，另有定时对账补齐漏登记的 ID。实现见 [BloomService](infrastructure/redis-spring-boot-starter/src/main/java/com/weave/redis/bloom/BloomService.java) 与 [BloomSyncJob](infrastructure/redis-spring-boot-starter/src/main/java/com/weave/redis/bloom/BloomSyncJob.java)。
 3. **内容服务真合并：一个 Post 聚合、一个状态机** —— `draft` 不再是一个实体/表/包，而是统一 `Post` 的 `DRAFT` 状态；草稿与已发布内容共用一张 `post` 表、一个 ID、一个状态机，审核通过只把同一行 `PENDING→PUBLIC`，不再插新帖子/复制资源。原 `draft-service` 并入 `post-service` 的进程/单库合并与去 saga 记录见 [评估记录](docs/draft-post-merge-evaluation.md)，领域真合并方案与实施状态见 [post-content-merge-plan.md](docs/post-content-merge-plan.md)。
-4. **文件直传，服务端只发签名** —— 浏览器直传 MinIO：小文件单次 PUT、大文件分片；签发侧决定能传什么，验收侧保存时 `statObject` 复核；所有读 URL 收归 `file-service` 统一签名。[实施记录](docs/file-service.md) · [接口说明](docs/direct-upload-usage.md)
+4. **文件直传，服务端只发签名** —— 浏览器直传 MinIO：小文件单次 PUT、大文件分片；**签发下放到 `file-service`**（`/api/file/presign`、`/api/file/multipart/*`），对象先写 `tmp/` 前缀，业务确认时再幂等转正到正式前缀，未转正对象由桶生命周期兜底；验收侧保存时 `statObject` 复核，`file_object_record` 只兜"转正成功但落库失败"的孤儿；所有读 URL 也由 `file-service` 统一签名。[实施记录](docs/file-service.md) · [直传接口](docs/direct-upload-usage.md) · [tmp/ 转正方案](docs/upload-tmp-promotion.md)
 5. **异步链路的默认选择是 MQ，不是同步调用** —— 发帖后同步搜索索引、收集行为给推荐、发送邮件、多实例消息推送，都走 RabbitMQ，关键队列配置死信兜底。
 6. **消息中心一个服务、两个域** —— `message-service` 内部按 `im` / `notification` 分包，互不依赖，只共享 `push`（连接注册、在线态、推送）与 `common`；HTTP 路径也按域拆成 `/api/im/**` 与 `/api/notification/**`。私信只进 `im_message`，通知只进 `notification`，**两个入口就是两个独立红点**（聊天 = 会话未读之和，通知 = `notification` 未读），各点各清；只有底部合并成单个"消息"入口时才会相加。通知"先落库（单点消费 + 手动 ACK）再广播（fanout 匿名队列）"，未读数走 DB 为准 + 60 秒 Redis 缓存、写入即失效。[方案与取舍](docs/message-service-refactor-plan.md) · [通知可行性评估](docs/notification-evaluation.md)
 7. **推荐分两层** —— 热门榜按权重（浏览 1 / 点赞 3 / 收藏 5）和时间窗（7 → 30 → 90 天，逐级回退）每 60 秒刷新；个性化部分用 item-based 协同过滤算余弦相似度，每天 02:00 重算。

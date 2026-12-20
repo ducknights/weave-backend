@@ -7,6 +7,8 @@
 > 模块边界：`minio-spring-boot-starter` 只做 MinIO 原子操作（含分片 create/complete/abort）；**`file-service`（独立服务）是全站文件的唯一控制面**——对象 Key 布局、允许类型、大小上限、分片参数、presign 配额，以及**所有资源的读 URL 签名**（`/api/file/url`、`/api/file/urls`）都在那里；内容服务（`post-service`，已合并原 draft-service）保留直传登记表、保存草稿时的 stat 校验与孤儿清理；头像的 confirm 校验在 user-service。原 `file-spring-boot-starter` 已删除。上传接口路径不变：`/api/draft/file/**` 仍打到内容服务，由它内部调用 file-service 签发；**读 URL 接口变了**：原 `/api/post/file/url`、`/api/user/avatar` 收归为 `/api/file/url(s)`。
 >
 > **后续变更（2026-12-20）**：draft/post 已完成领域真合并，`draft` / `draft_resource` 已并入 `post` / `post_resource`（见 [post-content-merge-plan.md](post-content-merge-plan.md) 与 [post-content-merge.sql](sql/post-content-merge.sql)）。本文中出现的 `draft_resource` 表名、`com.weave.draft.*` 路径、草稿独立实体等描述属于当时的状态；上传链路与接口路径本轮未改。
+>
+> **再一次变更（2026-12-20，上传链路改造）**：签发已从内容服务下放到 `file-service`——`/api/draft/file/**` 与 `POST /api/user/avatar/presign` 已删除，改为前端直连 `POST /api/file/presign`、`POST /api/file/multipart/*`；对象先落 `tmp/` 前缀，保存草稿/头像 confirm 时由业务服务调用 `/internal/file/promote` 幂等转正；`draft_upload_record` 由 `file_object_record` 取代。**最新链路、接口与部署要求以 [upload-tmp-promotion.md](upload-tmp-promotion.md) 为准**，本文保留为第一版直传的实施记录。
 
 ## 1. 改动概览
 

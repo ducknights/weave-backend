@@ -5,6 +5,8 @@
 > 状态：代码与建库已完成，`mvn -DskipTests install` 全绿；`@SpringBootTest` 类与 Redis 相关的用例需本地中间件（见 §7）
 >
 > **后续变更（2026-12-20）**：draft/post 已完成**领域模型真合并**——草稿不再是独立实体/表/`com.weave.draft` 包，而是统一 `Post` 的 `DRAFT` 状态；`draft_resource` 已并入 `post_resource`。本文中仍出现 `com.weave.draft.*`、`draft`/`draft_resource` 表、保留包名的描述属于当时的实施记录，现状以 [post-content-merge-plan.md](post-content-merge-plan.md) 与 [post-content-merge.sql](sql/post-content-merge.sql) 为准；上传链路本轮未改。
+>
+> **再一次变更（2026-12-20，上传链路改造）**：签发（presign / 分片）已从"业务服务代理"改为**前端直连 file-service** 的公开接口（`/api/file/presign`、`/api/file/multipart/*`），`/api/draft/file/**` 与 `/api/user/avatar/presign` 已删除；签发对象一律落在 `tmp/` 前缀，业务确认时调用 `/internal/file/promote` 幂等转正。本文第 3 节里"内部签发接口（/internal/file/presign、/multipart/*）"的描述已过时，现状见 [upload-tmp-promotion.md](upload-tmp-promotion.md)。
 
 ---
 
