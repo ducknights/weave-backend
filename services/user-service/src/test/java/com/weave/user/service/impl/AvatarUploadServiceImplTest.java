@@ -1,7 +1,5 @@
 package com.weave.user.service.impl;
 
-import com.weave.minio.util.MinioUtil;
-import com.weave.model.model.dto.UserBriefDto;
 import com.weave.model.model.dto.file.FilePromoteItem;
 import com.weave.model.model.dto.file.FilePromoteRequest;
 import com.weave.user.exception.BusinessException;
@@ -19,7 +17,6 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -33,17 +30,15 @@ class AvatarUploadServiceImplTest {
     private static final String TMP = "tmp/1/new.jpg";
     private static final String FINAL = "1/new.jpg";
 
-    private MinioUtil minioUtil;
     private UserInfoService userInfoService;
     private UploadFeignClient uploadFeignClient;
     private AvatarUploadServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        minioUtil = mock(MinioUtil.class);
         userInfoService = mock(UserInfoService.class);
         uploadFeignClient = mock(UploadFeignClient.class);
-        service = new AvatarUploadServiceImpl(minioUtil, userInfoService, uploadFeignClient);
+        service = new AvatarUploadServiceImpl(userInfoService, uploadFeignClient);
     }
 
     @Test
@@ -51,7 +46,6 @@ class AvatarUploadServiceImplTest {
     void confirmPromotesTmpKey() {
         when(uploadFeignClient.promote(any(FilePromoteRequest.class)))
                 .thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
-        when(userInfoService.getUserBriefDtoById(USER_ID)).thenReturn(UserBriefDto.builder().id(USER_ID).build());
 
         String path = service.confirm(USER_ID, TMP);
 
@@ -69,8 +63,6 @@ class AvatarUploadServiceImplTest {
     @Test
     @DisplayName("已是正式 Key：不再转正（重复确认幂等）")
     void confirmAcceptsFinalKeyWithoutPromote() {
-        when(userInfoService.getUserBriefDtoById(USER_ID)).thenReturn(UserBriefDto.builder().id(USER_ID).build());
-
         assertEquals(FINAL, service.confirm(USER_ID, FINAL));
         verifyNoInteractions(uploadFeignClient);
     }
@@ -113,29 +105,6 @@ class AvatarUploadServiceImplTest {
                 () -> service.confirm(USER_ID, TMP));
         assertEquals(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE, ex.getStatus());
         verify(userInfoService, never()).updateUser(any());
-    }
-
-    @Test
-    @DisplayName("换头像时删除被替换的旧头像")
-    void confirmRemovesPreviousAvatar() {
-        when(minioUtil.deleteFile("1/old.jpg")).thenReturn(true);
-        when(userInfoService.getUserBriefDtoById(USER_ID))
-                .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("1/old.jpg").build());
-
-        service.confirm(USER_ID, FINAL);
-
-        verify(minioUtil).deleteFile("1/old.jpg");
-    }
-
-    @Test
-    @DisplayName("旧头像不属于本人前缀时不删除")
-    void confirmKeepsForeignPreviousAvatar() {
-        when(userInfoService.getUserBriefDtoById(USER_ID))
-                .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("2/other.jpg").build());
-
-        service.confirm(USER_ID, FINAL);
-
-        verify(minioUtil, never()).deleteFile(anyString());
     }
 
     @Test

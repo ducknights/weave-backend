@@ -100,7 +100,7 @@
 | 服务 | 接口 | 行为 |
 | --- | --- | --- |
 | 内容服务 | `POST /api/draft`、`PUT /api/draft/{id}` | 先 `resolve`（转正 + 校验 + 登记 PENDING），再本地事务写 `post_resource` 并 `markReferenced` |
-| 用户服务 | `POST /api/user/avatar/confirm` | 转正 → stat 复核 → 写 `user_info.avatar` → 删旧头像 |
+| 用户服务 | `POST /api/user/avatar/confirm` | 转正 → 写 `user_info.avatar`（不碰对象存储、不删旧头像） |
 
 - 草稿接口的请求体仍是 `{title, content, clubId, resourcesPath|resPath}`；`resourcesPath`/`resPath`
   里可以混着 `tmp/` Key 与正式 Key（重复保存、旧数据），服务端逐项处理。
@@ -147,7 +147,7 @@ CORS_ORIGIN=http://localhost:5173 \
 | PUT 成功但用户没保存 | 对象停在 `tmp/` | 桶生命周期 |
 | 转正 copy 成功、随后 DB 回滚/进程崩溃 | 正式 Key 下多一个对象 | **没有**：接受这个极小窗口 |
 | 转正失败（tmp 不存在） | 保存接口报 404，不写引用 | 用户重传 |
-| 改稿换资源 / 删草稿 | 旧正式对象失去引用 | **没有**：同上 |
+| 改稿换资源 / 删草稿 / 换头像 | 旧正式对象失去引用 | **没有**：同上（业务服务不再删对象） |
 
 这是这一版明确的取舍：**不引入登记表，就不做正式前缀的孤儿回收**。
 理由是没有存量数据、单机演示场景下对象存储冗余可以容忍；换来的是业务服务零上传配置、零定时任务。
@@ -192,11 +192,11 @@ weave:
 
 - [x] `mvn -pl services/file-service -am test` 全绿（含转正幂等、归属、部分失败用例）。
 - [x] `mvn -pl services/post-service -am test` 全绿（含 tmp→正式、混合 Key、归属校验用例）。
-- [x] `mvn -pl services/user-service -am test` 全绿（含转正、失败映射、旧头像删除用例）。
+- [x] `mvn -pl services/user-service -am test` 全绿（含转正、失败映射、归属校验用例）。
 - [x] `mvn -DskipTests install` 全模块通过。
 - [ ] 手工：`POST /api/file/presign` → 直传 → 保存草稿 → 库内 `post_resource` 为 `{userId}/{uuid}.{ext}`，MinIO 下没有对应 `tmp/` 对象。
 - [ ] 手工：直传后不保存，等（或手工触发）生命周期，确认 `tmp/` 对象被清。
 - [ ] 手工：重复保存同一批临时 Key 两次，不报错、不产生第二个对象（转正幂等）。
 - [ ] 手工：伪造他人 `tmp/` Key 保存，返回 403 `FILE_ACCESS_DENIED`。
-- [ ] 手工：`POST /api/file/avatar/presign` → 直传 → confirm → `user_info.avatar` 为 `{userId}/{uuid}.{ext}`，旧头像对象消失。
+- [ ] 手工：`POST /api/file/avatar/presign` → 直传 → confirm → `user_info.avatar` 为 `{userId}/{uuid}.{ext}`。
 - [ ] 部署：`minio-init.sh` 在全新桶上可重复执行。

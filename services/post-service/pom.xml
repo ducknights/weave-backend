@@ -97,11 +97,6 @@
             <groupId>org.example</groupId>
             <artifactId>rabbitmq-spring-boot-starter</artifactId>
         </dependency>
-        <!-- 保存草稿时用 MinioUtil.statObject 做本地验收（不再走 file starter） -->
-        <dependency>
-            <groupId>org.example</groupId>
-            <artifactId>minio-spring-boot-starter</artifactId>
-        </dependency>
         <!-- 测试 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
