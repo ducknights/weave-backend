@@ -2,6 +2,11 @@
 -- 内容服务合并 · 单库化 DDL
 -- 执行库：weave-post（原 weave-draft 的三张表迁到这里）
 --
+-- 【历史说明 2026-12-20】这是第一轮“进程/单库合并”的旧基线（draft 还是独立表）。
+-- 之后已完成领域真合并：草稿是统一 Post 的 DRAFT 状态，draft/draft_resource 已并入
+-- post/post_resource。新环境先执行本脚本作为老基线，再执行 post-content-merge.sql；
+-- 已经跑过旧基线的库只需执行 post-content-merge.sql。详见 docs/post-content-merge-plan.md。
+--
 -- 背景：
 --   原 post-service 管 weave-post，draft-service 管 weave-draft，
 --   审核通过后靠 2 条 MQ 把草稿"发布"成帖子。

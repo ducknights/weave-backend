@@ -3,6 +3,8 @@
 > 对应决策：**方案 A（薄服务）**＋四个前置决策 D1–D4（其中 **D3 已在后续改造中反转**：读路径也收归 file-service）
 > 配套变更：`draft-service` 并入 `post-service`（单库 `weave-post`、删掉 draft↔post 的 MQ saga），服务总数不变
 > 状态：代码与建库已完成，`mvn -DskipTests install` 全绿；`@SpringBootTest` 类与 Redis 相关的用例需本地中间件（见 §7）
+>
+> **后续变更（2026-12-20）**：draft/post 已完成**领域模型真合并**——草稿不再是独立实体/表/`com.weave.draft` 包，而是统一 `Post` 的 `DRAFT` 状态；`draft_resource` 已并入 `post_resource`。本文中仍出现 `com.weave.draft.*`、`draft`/`draft_resource` 表、保留包名的描述属于当时的实施记录，现状以 [post-content-merge-plan.md](post-content-merge-plan.md) 与 [post-content-merge.sql](sql/post-content-merge.sql) 为准；上传链路本轮未改。
 
 ---
 
