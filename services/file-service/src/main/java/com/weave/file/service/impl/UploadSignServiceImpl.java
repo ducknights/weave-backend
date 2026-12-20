@@ -33,8 +33,11 @@ import java.util.Map;
 /**
  * 上传签发实现。
  * <p>
- * 职责边界（方案 A 的薄服务）：只算 Key、只做签发、只管分片会话，**不碰对象内容、不写数据库**。
- * 因此这里没有任何 mapper 依赖，服务挂了也只影响「申请上传 URL」这一段。
+ * 职责边界（薄服务）：只算 Key、只做签发、只管分片会话，**不碰对象内容、不写数据库**。
+ * <p>
+ * 签发一律落在 {@code tmp/} 前缀下：{@code tmp/res/**}（草稿）、{@code tmp/avatar/**}（头像）。
+ * 正式 Key 只由业务服务确认时的"转正"产生，未转正的对象交给桶生命周期清理，
+ * 因此签发阶段不需要任何登记表，file-service 也保持无状态。
  */
 @Slf4j
 @Service
@@ -85,7 +88,8 @@ public class UploadSignServiceImpl implements UploadSignService {
         int expiry = policy.presignExpirySeconds();
         List<FilePresignItem> result = new ArrayList<>(normalized.size());
         for (String contentType : normalized) {
-            String objectName = policy.buildObjectName(userId, contentType);
+            // 先写 tmp/，业务确认时再转正到正式前缀
+            String objectName = policy.buildTmpObjectName(userId, contentType);
             String uploadUrl = minioUtil.presignPut(objectName, contentType, expiry);
             result.add(new FilePresignItem(objectName, uploadUrl,
                     Map.of(Header.CONTENT_TYPE, contentType), expiry));
@@ -121,7 +125,7 @@ public class UploadSignServiceImpl implements UploadSignService {
             throw new BusinessException(UploadApiStatus.TOO_MANY_PARTS);
         }
 
-        String objectName = policy.buildObjectName(userId, contentType);
+        String objectName = policy.buildTmpObjectName(userId, contentType);
         String uploadId = minioUtil.createMultipartUpload(objectName, contentType);
         log.info("初始化分片直传: userId={}, objectName={}, size={}, partSize={}, partCount={}",
                 userId, objectName, size, partSize, partCount);
@@ -133,7 +137,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     @Override
     public List<MultipartPartItem> signParts(MultipartPartsRequest request) {
         Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = draftPolicy();
+        UploadPolicy policy = tmpPolicy(request.objectName());
         requireOwnership(policy, request.objectName(), userId);
         if (request.partNumbers() == null || request.partNumbers().isEmpty()) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
@@ -159,7 +163,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     @Override
     public String completeMultipart(MultipartCompleteRequest request) {
         Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = draftPolicy();
+        UploadPolicy policy = tmpPolicy(request.objectName());
         requireOwnership(policy, request.objectName(), userId);
         if (CollectionUtils.isEmpty(request.parts())) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
@@ -183,7 +187,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     @Override
     public void abortMultipart(MultipartAbortRequest request) {
         Long userId = requireUser(request == null ? null : request.userId());
-        requireOwnership(draftPolicy(), request.objectName(), userId);
+        requireOwnership(tmpPolicy(request.objectName()), request.objectName(), userId);
         try {
             minioUtil.abortMultipartUpload(request.objectName(), request.uploadId());
         } catch (RuntimeException e) {
@@ -192,8 +196,11 @@ public class UploadSignServiceImpl implements UploadSignService {
         }
     }
 
-    private UploadPolicy draftPolicy() {
-        UploadPolicy policy = policyRegistry.get(UploadPurpose.DRAFT);
+    /**
+     * 分片会话只作用于 {@code tmp/} 下的临时对象；用途由 Key 前缀决定，不信任客户端声明
+     */
+    private UploadPolicy tmpPolicy(String objectName) {
+        UploadPolicy policy = policyRegistry.forTmpKey(objectName);
         requireEnabled(policy);
         return policy;
     }
@@ -212,7 +219,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     }
 
     /**
-     * 归属校验：分片会话只允许作用在 {@code {prefix}{userId}/} 下的对象
+     * 归属校验：分片会话只允许作用在 {@code tmp/{prefix}{userId}/} 下的对象
      */
     private void requireOwnership(UploadPolicy policy, String objectName, Long userId) {
         if (!StringUtils.hasText(objectName)) {
@@ -221,7 +228,7 @@ public class UploadSignServiceImpl implements UploadSignService {
         if (objectName.contains("..")) {
             throw new BusinessException(UploadApiStatus.FILE_PATH_INVALID);
         }
-        if (!policy.isOwnedBy(objectName, userId)) {
+        if (!policy.isTmpOwnedBy(objectName, userId)) {
             throw new BusinessException(UploadApiStatus.FILE_ACCESS_DENIED);
         }
     }

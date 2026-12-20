@@ -15,6 +15,12 @@ import java.util.UUID;
 public abstract class AbstractUploadPolicy implements UploadPolicy {
 
     /**
+     * 临时对象前缀。正式 Key 会原样拼在它后面，转正时只需去掉这一层，
+     * 所以用途（res/、avatar/）在临时 Key 里也是可识别的。
+     */
+    protected static final String TMP_PREFIX = "tmp/";
+
+    /**
      * 允许的类型 → 对象 Key 扩展名。既是白名单也是扩展名来源，
      * 配置里的 allowed-* 只能在此集合内收窄，不能放宽（否则无法推导扩展名）。
      */
@@ -66,6 +72,30 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
     @Override
     public boolean isManagedKey(String objectName) {
         return objectName != null && objectName.startsWith(prefix());
+    }
+
+    @Override
+    public String buildTmpObjectName(Long userId, String contentType) {
+        return TMP_PREFIX + buildObjectName(userId, contentType);
+    }
+
+    @Override
+    public boolean isTmpKey(String objectName) {
+        return objectName != null && objectName.startsWith(TMP_PREFIX + prefix());
+    }
+
+    @Override
+    public boolean isTmpOwnedBy(String objectName, Long userId) {
+        return objectName != null && userId != null
+                && objectName.startsWith(TMP_PREFIX + prefix() + userId + "/");
+    }
+
+    @Override
+    public String toFinalObjectName(String tmpObjectName) {
+        if (!isTmpKey(tmpObjectName)) {
+            throw new BusinessException(UploadApiStatus.FILE_PATH_INVALID);
+        }
+        return tmpObjectName.substring(TMP_PREFIX.length());
     }
 
     @Override

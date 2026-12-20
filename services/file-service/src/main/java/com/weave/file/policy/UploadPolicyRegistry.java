@@ -34,4 +34,20 @@ public class UploadPolicyRegistry {
         }
         return policy;
     }
+
+    /**
+     * 按临时 Key 反查用途策略：{@code tmp/res/**} 属于草稿，{@code tmp/avatar/**} 属于头像。
+     * <p>
+     * 公开接口（分片签名）只拿到 Key，不信任客户端声明的用途，必须由 Key 本身决定策略。
+     */
+    public UploadPolicy forTmpKey(String tmpObjectName) {
+        if (tmpObjectName != null) {
+            for (UploadPolicy policy : policies.values()) {
+                if (policy.isTmpKey(tmpObjectName)) {
+                    return policy;
+                }
+            }
+        }
+        throw new BusinessException(UploadApiStatus.FILE_PATH_INVALID);
+    }
 }

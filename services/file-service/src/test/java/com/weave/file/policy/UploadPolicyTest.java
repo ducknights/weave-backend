@@ -1,5 +1,6 @@
 package com.weave.file.policy;
 
+import com.weave.model.model.dto.file.UploadPurpose;
 import com.weave.file.config.DirectUploadProperties;
 import com.weave.file.config.AvatarUploadProperties;
 import com.weave.file.exception.BusinessException;
@@ -123,5 +124,54 @@ class UploadPolicyTest {
 
         properties.setEnabled(false);
         assertFalse(new AvatarUploadPolicy(properties).enabled());
+    }
+
+    @Test
+    @DisplayName("草稿临时 Key：tmp/res/{userId}/{yyyyMM}/{uuid}.{ext}，转正只去掉 tmp/ 前缀")
+    void draftTmpKeyMapping() {
+        DraftUploadPolicy policy = new DraftUploadPolicy(draftProperties());
+
+        String tmp = policy.buildTmpObjectName(1001L, "image/png");
+
+        assertTrue(tmp.matches("tmp/res/1001/\\d{6}/[0-9a-f]{32}\\.png"), tmp);
+        assertTrue(policy.isTmpKey(tmp));
+        assertTrue(policy.isTmpOwnedBy(tmp, 1001L));
+        assertFalse(policy.isTmpOwnedBy(tmp, 1002L));
+        // 正式前缀不是临时 Key
+        assertFalse(policy.isTmpKey(policy.buildObjectName(1001L, "image/png")));
+
+        String finalName = policy.toFinalObjectName(tmp);
+        assertEquals(tmp.substring("tmp/".length()), finalName);
+        assertTrue(finalName.matches("res/1001/\\d{6}/[0-9a-f]{32}\\.png"), finalName);
+        // 映射是确定性的：同一个临时 Key 永远得到同一个正式 Key
+        assertEquals(finalName, policy.toFinalObjectName(tmp));
+    }
+
+    @Test
+    @DisplayName("头像临时 Key：tmp/avatar/{userId}/{uuid}.{ext}")
+    void avatarTmpKeyMapping() {
+        AvatarUploadPolicy policy = new AvatarUploadPolicy(new AvatarUploadProperties());
+
+        String tmp = policy.buildTmpObjectName(7L, "image/jpeg");
+
+        assertTrue(tmp.matches("tmp/avatar/7/[0-9a-f]{32}\\.jpg"), tmp);
+        assertTrue(policy.isTmpKey(tmp));
+        assertTrue(policy.isTmpOwnedBy(tmp, 7L));
+        assertFalse(policy.isTmpOwnedBy(tmp, 8L));
+        assertTrue(policy.toFinalObjectName(tmp).matches("avatar/7/[0-9a-f]{32}\\.jpg"));
+    }
+
+    @Test
+    @DisplayName("策略按临时 Key 反查：tmp/res/** 是草稿，tmp/avatar/** 是头像，其它前缀被拒")
+    void registryResolvesPolicyByTmpKey() {
+        UploadPolicyRegistry registry = new UploadPolicyRegistry(java.util.List.of(
+                new DraftUploadPolicy(draftProperties()),
+                new AvatarUploadPolicy(new AvatarUploadProperties())));
+
+        assertEquals(UploadPurpose.DRAFT, registry.forTmpKey("tmp/res/1/202612/a.jpg").purpose());
+        assertEquals(UploadPurpose.AVATAR, registry.forTmpKey("tmp/avatar/1/a.jpg").purpose());
+        assertEquals(UploadApiStatus.FILE_PATH_INVALID,
+                assertThrows(BusinessException.class,
+                        () -> registry.forTmpKey("res/1/202612/a.jpg")).getStatus());
     }
 }

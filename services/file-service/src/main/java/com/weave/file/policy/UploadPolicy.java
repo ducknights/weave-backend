@@ -37,6 +37,31 @@ public interface UploadPolicy {
     String buildObjectName(Long userId, String contentType);
 
     /**
+     * 生成**临时**对象 Key：{@code tmp/} + 正式 Key。
+     * <p>
+     * 直传先写临时前缀，业务确认时再由服务端"转正"（copy 到正式前缀）。
+     * 未转正的对象由桶生命周期兜底清理，不需要在签发时写任何登记表。
+     */
+    String buildTmpObjectName(Long userId, String contentType);
+
+    /**
+     * 是否为该用途的临时 Key（{@code tmp/}{@code {prefix}...}）
+     */
+    boolean isTmpKey(String objectName);
+
+    /**
+     * 临时 Key 是否属于指定用户（{@code tmp/}{@code {prefix}{userId}/...}）
+     */
+    boolean isTmpOwnedBy(String objectName, Long userId);
+
+    /**
+     * 把临时 Key 映射为正式 Key：去掉开头的 {@code tmp/}。
+     * <p>
+     * 映射是确定性的，因此"转正"天然幂等：重复确认只会得到同一个正式 Key。
+     */
+    String toFinalObjectName(String tmpObjectName);
+
+    /**
      * 归一化 MIME：去空白、小写、去掉 {@code ;} 之后的参数
      */
     String normalizeContentType(String contentType);

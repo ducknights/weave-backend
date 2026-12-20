@@ -16,6 +16,7 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -77,7 +78,8 @@ class FileUrlCacheAspectTest {
         proxy.sign(KEY);
 
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-        verify(redisUtil).set(keyCaptor.capture(), eq(SIGNED), any(Duration.class), eq(false));
+        // isRandom 由注解默认值（true，加抖动防雪崩）决定，与本用例关心的"key 不含有效期"无关
+        verify(redisUtil).set(keyCaptor.capture(), eq(SIGNED), any(Duration.class), anyBoolean());
         String cacheKey = keyCaptor.getValue();
         assertThat(cacheKey).endsWith(KEY);
         assertThat(cacheKey)
