@@ -3,7 +3,7 @@ package com.weave.post.service.impl;
 import com.weave.post.model.dto.DraftDto;
 import com.weave.post.model.enums.DraftApiStatus;
 import com.weave.post.model.vo.FileObjectInfo;
-import com.weave.post.service.DraftUploadService;
+import com.weave.post.service.DraftResourceService;
 import com.weave.model.constant.PostOperation;
 import com.weave.model.model.dto.PostSyncMessageDto;
 import com.weave.model.util.CacheKeyUtil;
@@ -63,7 +63,7 @@ class PostDraftLifecycleTest {
     @Mock
     private BloomService bloomService;
     @Mock
-    private DraftUploadService draftUploadService;
+    private DraftResourceService draftResourceService;
     @Mock
     private RedissonClient redissonClient;
     @Mock
@@ -105,14 +105,13 @@ class PostDraftLifecycleTest {
     @DisplayName("保存草稿：直接插入 post 表、status=DRAFT、计数清零，返回的 id 即内容 id")
     void saveDraft_shouldInsertPostRowInDraftState() {
         when(postMapper.selectCount(any())).thenReturn(0L);
-        when(draftUploadService.validateResources(AUTHOR_ID, List.of())).thenReturn(Map.of());
         when(postMapper.insert(any(Post.class))).thenAnswer(inv -> {
             Post p = inv.getArgument(0);
             p.setPostId(ID);
             return 1;
         });
 
-        Long id = postCommandService.saveDraft(AUTHOR_ID, draftDto(List.of()));
+        Long id = postCommandService.saveDraft(AUTHOR_ID, draftDto(List.of()), Map.of());
 
         assertEquals(ID, id);
         ArgumentCaptor<Post> captor = ArgumentCaptor.forClass(Post.class);
@@ -131,11 +130,11 @@ class PostDraftLifecycleTest {
         when(postMapper.selectCount(any())).thenReturn(1L);
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> postCommandService.saveDraft(AUTHOR_ID, draftDto(List.of())));
+                () -> postCommandService.saveDraft(AUTHOR_ID, draftDto(List.of()), Map.of()));
 
         assertEquals(DraftApiStatus.DRAFT_ALREADY_EXISTS, ex.getStatus());
         verify(postMapper, never()).insert(any(Post.class));
-        verifyNoInteractions(draftUploadService);
+        verifyNoInteractions(draftResourceService);
     }
 
     @Test
@@ -145,14 +144,13 @@ class PostDraftLifecycleTest {
         FileObjectInfo info = new FileObjectInfo(path, 123L, "image/jpeg");
         Map<String, FileObjectInfo> infos = Map.of(path, info);
         when(postMapper.selectCount(any())).thenReturn(0L);
-        when(draftUploadService.validateResources(AUTHOR_ID, List.of(path))).thenReturn(infos);
         when(postMapper.insert(any(Post.class))).thenAnswer(inv -> {
             Post p = inv.getArgument(0);
             p.setPostId(ID);
             return 1;
         });
 
-        Long id = postCommandService.saveDraft(AUTHOR_ID, draftDto(List.of(path)));
+        Long id = postCommandService.saveDraft(AUTHOR_ID, draftDto(List.of(path)), infos);
 
         assertEquals(ID, id);
         ArgumentCaptor<PostResource> captor = ArgumentCaptor.forClass(PostResource.class);
@@ -162,7 +160,7 @@ class PostDraftLifecycleTest {
         assertEquals(path, saved.getResourcePath());
         assertEquals(123L, saved.getFileSize());
         assertEquals("image/jpeg", saved.getContentType());
-        verify(draftUploadService).markReferenced(AUTHOR_ID, List.of(path), infos);
+        verify(draftResourceService).markReferenced(AUTHOR_ID, List.of(path), infos);
     }
 
     // ========================= updateDraft =========================
@@ -174,10 +172,9 @@ class PostDraftLifecycleTest {
         post.setReviewRemark("图片不清晰");
         when(postMapper.selectById(ID)).thenReturn(post);
         when(postResourceMapper.selectByPostIds(List.of(ID))).thenReturn(List.of());
-        when(draftUploadService.validateResources(AUTHOR_ID, List.of())).thenReturn(Map.of());
         when(stateMachineService.sendEvent(post, PostStateEvent.REVISE)).thenReturn(PostStatus.DRAFT);
 
-        postCommandService.updateDraft(ID, AUTHOR_ID, draftDto(List.of()));
+        postCommandService.updateDraft(ID, AUTHOR_ID, draftDto(List.of()), Map.of());
 
         verify(stateMachineService).sendEvent(post, PostStateEvent.REVISE);
         assertEquals(PostStatus.DRAFT, post.getStatus());
@@ -192,7 +189,7 @@ class PostDraftLifecycleTest {
         when(postMapper.selectById(ID)).thenReturn(buildPost(PostStatus.PENDING));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> postCommandService.updateDraft(ID, AUTHOR_ID, draftDto(List.of())));
+                () -> postCommandService.updateDraft(ID, AUTHOR_ID, draftDto(List.of()), Map.of()));
 
         assertEquals(DraftApiStatus.PERMISSION_DENIED, ex.getStatus());
         verifyNoInteractions(stateMachineService);
@@ -205,7 +202,7 @@ class PostDraftLifecycleTest {
         when(postMapper.selectById(ID)).thenReturn(buildPost(PostStatus.PUBLIC));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> postCommandService.updateDraft(ID, AUTHOR_ID, draftDto(List.of())));
+                () -> postCommandService.updateDraft(ID, AUTHOR_ID, draftDto(List.of()), Map.of()));
 
         assertEquals(DraftApiStatus.PERMISSION_DENIED, ex.getStatus());
         verify(postMapper, never()).updateById(any(Post.class));
@@ -224,7 +221,7 @@ class PostDraftLifecycleTest {
 
         postCommandService.deleteDraft(ID, AUTHOR_ID);
 
-        verify(draftUploadService).markUnreferenced(AUTHOR_ID, List.of(path));
+        verify(draftResourceService).markUnreferenced(AUTHOR_ID, List.of(path));
         verify(postResourceMapper).delete(any());
         verify(postMapper).deleteById(ID);
     }
@@ -239,7 +236,7 @@ class PostDraftLifecycleTest {
 
         assertEquals(DraftApiStatus.PERMISSION_DENIED, ex.getStatus());
         verify(postMapper, never()).deleteById(anyLong());
-        verifyNoInteractions(draftUploadService);
+        verifyNoInteractions(draftResourceService);
     }
 
     // ========================= submit / approve / reject =========================

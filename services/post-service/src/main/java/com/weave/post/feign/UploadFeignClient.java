@@ -1,14 +1,8 @@
 package com.weave.post.feign;
 
+import com.weave.model.model.dto.file.FilePromoteItem;
+import com.weave.model.model.dto.file.FilePromoteRequest;
 import com.weave.post.feign.fallback.UploadFeignClientFallbackFactory;
-import com.weave.model.model.dto.file.FilePresignItem;
-import com.weave.model.model.dto.file.FilePresignRequest;
-import com.weave.model.model.dto.file.MultipartAbortRequest;
-import com.weave.model.model.dto.file.MultipartCompleteRequest;
-import com.weave.model.model.dto.file.MultipartInitRequest;
-import com.weave.model.model.dto.file.MultipartInitResult;
-import com.weave.model.model.dto.file.MultipartPartItem;
-import com.weave.model.model.dto.file.MultipartPartsRequest;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -16,10 +10,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import java.util.List;
 
 /**
- * 调用 file-service 的签发接口。
+ * 调用 file-service 的内部接口。
  * <p>
- * 只有「签发」走这里；归属校验、登记表、孤儿清理、保存草稿时的 stat 校验都在本服务本地完成，
- * 因此 saveDraft 的事务里不会有跨服务调用。
+ * 签发（presign / 分片签名）已经下放到 file-service 的公开接口，前端直连；
+ * 内容服务只剩一件事：保存/更新草稿时把 {@code tmp/} 对象**转正**。
+ * 归属校验、stat 复核、引用记录与孤儿清理仍在本服务本地完成，
+ * 因此落库事务里没有跨服务调用（转正在事务外完成）。
  */
 @FeignClient(name = "file-service",
         path = "/internal/file",
@@ -28,32 +24,8 @@ import java.util.List;
 public interface UploadFeignClient {
 
     /**
-     * 申请单次 PUT 直传 URL
+     * 批量转正 {@code tmp/} 下的临时对象；逐项返回结果。
      */
-    @PostMapping("/presign")
-    List<FilePresignItem> presign(@RequestBody FilePresignRequest request);
-
-    /**
-     * 初始化分片上传
-     */
-    @PostMapping("/multipart/init")
-    MultipartInitResult initMultipart(@RequestBody MultipartInitRequest request);
-
-    /**
-     * 批量申请分片 URL
-     */
-    @PostMapping("/multipart/parts")
-    List<MultipartPartItem> signParts(@RequestBody MultipartPartsRequest request);
-
-    /**
-     * 提交分片清单
-     */
-    @PostMapping("/multipart/complete")
-    String completeMultipart(@RequestBody MultipartCompleteRequest request);
-
-    /**
-     * 放弃分片上传
-     */
-    @PostMapping("/multipart/abort")
-    void abortMultipart(@RequestBody MultipartAbortRequest request);
+    @PostMapping("/promote")
+    List<FilePromoteItem> promote(@RequestBody FilePromoteRequest request);
 }

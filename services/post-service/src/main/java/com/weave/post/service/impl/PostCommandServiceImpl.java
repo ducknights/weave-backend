@@ -5,7 +5,7 @@ import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.weave.post.model.dto.DraftDto;
 import com.weave.post.model.enums.DraftApiStatus;
 import com.weave.post.model.vo.FileObjectInfo;
-import com.weave.post.service.DraftUploadService;
+import com.weave.post.service.DraftResourceService;
 import com.weave.model.constant.NotificationType;
 import com.weave.model.constant.PostOperation;
 import com.weave.model.model.dto.NotificationMessageDto;
@@ -86,7 +86,7 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
     private final MQUtil mqUtil;
     private final PostStateMachineService stateMachineService;
     private final BloomService bloomService;
-    private final DraftUploadService draftUploadService;
+    private final DraftResourceService draftResourceService;
     private final RedissonClient redissonClient;
 
     // ==================== 已发布帖子 ====================
@@ -330,7 +330,7 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
      * 保存草稿：同一张 post 表、同一个 ID 贯穿全生命周期。
      */
     @Override
-    public Long saveDraft(Long userId, DraftDto draftDto) {
+    public Long saveDraft(Long userId, DraftDto draftDto, Map<String, FileObjectInfo> resourceInfos) {
         if (userId == null) {
             throw new BusinessException(DraftApiStatus.UNAUTHORIZED);
         }
@@ -342,9 +342,8 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
             throw new BusinessException(DraftApiStatus.DRAFT_ALREADY_EXISTS);
         }
 
+        // 资源已在事务外由 DraftResourceService.resolve 转正并校验；这里只负责落库与标记引用
         List<String> resources = normalizeResources(draftDto.getResPath());
-        // 直传对象落库前校验归属、存在性、大小与类型
-        Map<String, FileObjectInfo> resourceInfos = draftUploadService.validateResources(userId, resources);
         Post post = Post.builder()
                 .userId(userId)
                 .clubId(draftDto.getClubId())
@@ -360,7 +359,7 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
         if (!CollectionUtils.isEmpty(resources)) {
             saveResources(post.getPostId(), resources, resourceInfos);
             // 标记为已被引用，清理任务不再处理
-            draftUploadService.markReferenced(userId, resources, resourceInfos);
+            draftResourceService.markReferenced(userId, resources, resourceInfos);
         }
         return post.getPostId();
     }
@@ -369,13 +368,13 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
      * 更新草稿：只允许 DRAFT / REJECTED；被驳回稿编辑时经 REVISE 回 DRAFT 并清驳回备注。
      */
     @Override
-    public void updateDraft(Long draftId, Long userId, DraftDto draftDto) {
+    public void updateDraft(Long draftId, Long userId, DraftDto draftDto,
+                            Map<String, FileObjectInfo> resourceInfos) {
         Post post = requireOwnedDraft(draftId, userId);
         if (!EDITABLE_DRAFT_STATUSES.contains(post.getStatus())) {
             throw new BusinessException(DraftApiStatus.PERMISSION_DENIED);
         }
         List<String> resources = normalizeResources(draftDto.getResPath());
-        Map<String, FileObjectInfo> resourceInfos = draftUploadService.validateResources(userId, resources);
         List<String> oldResources = loadResources(draftId);
 
         post.setTitle(draftDto.getTitle());
@@ -389,12 +388,12 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
         postMapper.updateById(post);
         // 覆盖式更新资源（统一写 post_resource）
         replaceResources(draftId, resources, resourceInfos);
-        draftUploadService.markReferenced(userId, resources, resourceInfos);
+        draftResourceService.markReferenced(userId, resources, resourceInfos);
         // 被移除的草稿资源退回待清理
         List<String> removed = oldResources.stream()
                 .filter(path -> !resources.contains(path))
                 .toList();
-        draftUploadService.markUnreferenced(userId, removed);
+        draftResourceService.markUnreferenced(userId, removed);
     }
 
     /**
@@ -407,7 +406,7 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
             // 已发布/已删除的内容不能经草稿接口删除，必须走 DELETE /api/post/{id}
             throw new BusinessException(DraftApiStatus.PERMISSION_DENIED);
         }
-        draftUploadService.markUnreferenced(userId, loadResources(draftId));
+        draftResourceService.markUnreferenced(userId, loadResources(draftId));
         deleteResources(draftId);
         postMapper.deleteById(draftId);
     }

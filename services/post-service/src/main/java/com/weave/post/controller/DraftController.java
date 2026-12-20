@@ -1,10 +1,11 @@
 package com.weave.post.controller;
 
+import com.weave.model.model.ApiResult;
 import com.weave.post.model.dto.DraftDto;
 import com.weave.post.model.dto.ReviewDto;
 import com.weave.post.model.enums.DraftApiStatus;
 import com.weave.post.model.vo.DraftVo;
-import com.weave.model.model.ApiResult;
+import com.weave.post.service.DraftResourceService;
 import com.weave.post.service.PostCommandService;
 import com.weave.post.service.PostQueryService;
 import com.weave.security.util.SecurityUtils;
@@ -20,8 +21,11 @@ import org.springframework.web.bind.annotation.*;
  * <p>
  * 领域模型合并后不再有独立的 DraftService：草稿就是统一 Post 聚合的 DRAFT 状态，
  * 写操作委托 {@link PostCommandService}，读操作委托 {@link PostQueryService}。
- * 路径、请求/响应字段保持不变，前端无感；返回值里的 draftId 就是统一内容 ID，
- * 审核通过后与 postId 相同。
+ * <p>
+ * 直传签发已下放到 file-service（{@code /api/file/**}），本服务不再提供
+ * {@code /api/draft/file/**}；保存/更新草稿时先由 {@link DraftResourceService} 把
+ * {@code tmp/} 对象转正并校验（事务外），再在本地事务里落库。
+ * 路径、请求/响应字段保持不变，返回值里的 draftId 就是统一内容 ID。
  */
 @Log4j2
 @RestController
@@ -31,6 +35,7 @@ public class DraftController {
 
     private final PostCommandService postCommandService;
     private final PostQueryService postQueryService;
+    private final DraftResourceService draftResourceService;
 
     /**
      * 保存草稿
@@ -40,7 +45,12 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Long>> saveDraft(@Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        Long draftId = postCommandService.saveDraft(userId, draftDto);
+        // 1) 事务外：tmp/ 对象转正 + 校验（含 stat 与类型/大小复核）
+        DraftResourceService.ResolvedResources resolved =
+                draftResourceService.resolve(userId, draftDto.getResPath());
+        draftDto.setResPath(resolved.objectNames());
+        // 2) 本地事务：写 post / post_resource，并标记引用
+        Long draftId = postCommandService.saveDraft(userId, draftDto, resolved.infos());
         return ResponseEntity.ok(DraftApiStatus.SAVE_DRAFT_SUCCESS.response(draftId));
     }
 
@@ -52,7 +62,10 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Void>> updateDraft(@PathVariable Long id, @Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postCommandService.updateDraft(id, userId, draftDto);
+        DraftResourceService.ResolvedResources resolved =
+                draftResourceService.resolve(userId, draftDto.getResPath());
+        draftDto.setResPath(resolved.objectNames());
+        postCommandService.updateDraft(id, userId, draftDto, resolved.infos());
         return ResponseEntity.ok(DraftApiStatus.UPDATE_SUCCESS.response());
     }
 

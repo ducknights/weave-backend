@@ -25,6 +25,11 @@ import java.util.Locale;
 @RequiredArgsConstructor
 public class DraftUploadPolicy {
 
+    /**
+     * 临时对象前缀：与 file-service 的签发规则一致，正式 Key 原样拼在它后面
+     */
+    private static final String TMP_PREFIX = "tmp/";
+
     private final DirectUploadProperties properties;
 
     /**
@@ -91,6 +96,31 @@ public class DraftUploadPolicy {
      */
     public boolean isManagedKey(String objectName) {
         return objectName != null && objectName.startsWith(prefix());
+    }
+
+    /**
+     * 是否为临时 Key（{@code tmp/res/...}）：需要先转正才能落库
+     */
+    public boolean isTmpKey(String objectName) {
+        return objectName != null && objectName.startsWith(TMP_PREFIX + prefix());
+    }
+
+    /**
+     * 临时 Key 是否属于指定用户（{@code tmp/res/{userId}/...}）
+     */
+    public boolean isTmpOwnedBy(String objectName, Long userId) {
+        return objectName != null && userId != null
+                && objectName.startsWith(TMP_PREFIX + prefix() + userId + "/");
+    }
+
+    /**
+     * 临时 Key 映射为正式 Key：去掉 {@code tmp/}。映射确定，重复确认只会得到同一个 Key。
+     */
+    public String toFinalObjectName(String tmpObjectName) {
+        if (!isTmpKey(tmpObjectName)) {
+            throw new BusinessException(DraftApiStatus.FILE_PATH_INVALID);
+        }
+        return tmpObjectName.substring(TMP_PREFIX.length());
     }
 
     /**
