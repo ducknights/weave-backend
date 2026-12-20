@@ -15,6 +15,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import com.weave.redis.constant.CacheKey;
 import com.weave.model.util.CacheKeyUtil;
+import com.weave.model.util.AfterCommit;
+import com.weave.model.constant.NotificationType;
+import com.weave.model.model.dto.NotificationMessageDto;
 import com.weave.model.constant.PostOperation;
 import com.weave.model.model.dto.SearchDocumentDto;
 import com.weave.model.model.dto.PostActionMessageDto;
@@ -195,6 +198,37 @@ public class PostCommandServiceImpl extends ServiceImpl<PostMapper, Post> implem
             return;
         }
         handlePostAction(userId, postId, PostActionType.LIKE, post.getUserId());
+        // 点赞通知：与评论/关注/回复走同一条 notification.create 通道
+        // （不再是 post.action 的第 4 条队列 —— 那条是 AUTO ack，落库失败会被静默丢弃）
+        AfterCommit.run(() -> notifyLike(userId, postId, post.getUserId()));
+    }
+
+    /**
+     * 点赞通知。
+     * <p>
+     * 走 {@code notification.create} 而不是复用 {@code post.action}：这条通道是
+     * 手动 ACK + 死信，通知落库失败可以重放；而 post.action 的消费者是 AUTO，
+     * 失败只记一条日志，用户永远收不到这条通知。
+     * <p>
+     * 自己赞自己直接跳过（通知域也会过滤，这里提前省一次消息）。
+     */
+    private void notifyLike(Long actorId, Long postId, Long authorId) {
+        if (authorId == null || authorId.equals(actorId)) {
+            return;
+        }
+        try {
+            mqUtil.sendNotification(NotificationMessageDto.builder()
+                    .toUserId(authorId)
+                    .actorId(actorId)
+                    .type(NotificationType.LIKE)
+                    .bizType("POST")
+                    .bizId(postId)
+                    .payload("{\"postId\":" + postId + "}")
+                    .build());
+        } catch (Exception e) {
+            // 通知失败不能影响点赞本身
+            log.warn("发送点赞通知失败: postId={}, actorId={}", postId, actorId, e);
+        }
     }
 
     /**

@@ -1,7 +1,6 @@
 package com.weave.notification.consumer;
 
 import com.rabbitmq.client.Channel;
-import com.weave.notification.config.RabbitListenerConfig;
 import com.weave.notification.model.dto.NotificationPushDto;
 import com.weave.notification.model.dto.NotificationPushTaskDto;
 import com.weave.notification.service.NotificationPusher;
@@ -27,8 +26,7 @@ public class NotificationPushTaskConsumer {
     private final NotificationService notificationService;
     private final NotificationPusher notificationPusher;
 
-    @RabbitListener(queues = MQueue.NOTIFICATION_PUSH_QUEUE,
-            containerFactory = RabbitListenerConfig.NOTIFICATION_CONTAINER_FACTORY)
+    @RabbitListener(queues = MQueue.NOTIFICATION_PUSH_QUEUE)
     public void onPushTask(NotificationPushTaskDto task, Channel channel,
                            @Header(AmqpHeaders.DELIVERY_TAG) long deliveryTag) throws IOException {
         try {

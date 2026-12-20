@@ -37,12 +37,12 @@ spring:
       mandatory: true
     listener:
       simple:
-        # 默认工厂给 PostActionNotificationConsumer 用（不做显式 ack）
-        acknowledge-mode: auto
+        # 两个消费者（落库 / 推送任务）都显式 basicAck / basicNack，
+        # 处理成功才确认，失败进死信；不再需要单独的容器工厂
+        acknowledge-mode: manual
         concurrency: 3
         max-concurrency: 10
         prefetch: 10
-    # 落库/推送任务需要"处理成功才确认"，其 MANUAL 工厂在 RabbitListenerConfig 里单独声明
 
 server:
   port: 4320

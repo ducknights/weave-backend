@@ -4,7 +4,8 @@
 > 1. **长连接层已拆出**为独立服务 `ws-service`（推送消费、连接注册表、在线态），见 [ws-service-split-plan.md](ws-service-split-plan.md)；
 > 2. **通知域已拆出**为独立服务 `notification-service`，并迁到独立库 `weave-notification`，见 [notification-im-split.md](notification-im-split.md)；
 > 3. 模块、Nacos 名与 Java 包均已更名：**`im-service` / `com.weave.im`**，`common/feign`、`common/exception` 已按全仓约定改为 `feign`、`exception`；
-> 4. 本文中关于 `push` 包、`RabbitListenerConfig`、通知表与 `weave-message` 同库的描述均已过时；
+> 4. **点赞通知改走 `notification.create`**：`PostActionNotificationConsumer` 与 `post_action_queue_4` 已下线，五类通知统一从一条队列进入；
+> 5. 本文中关于 `push` 包、`RabbitListenerConfig`、通知表与 `weave-message` 同库的描述均已过时；
 >    但**私信域的业务语义、接口契约、MQ 拓扑仍然有效**，可作为 im 部分的设计记录阅读。
 
 > 前置文档：[通知可行性评估](notification-evaluation.md) · [改名与拆分方案](message-service-refactor-plan.md)

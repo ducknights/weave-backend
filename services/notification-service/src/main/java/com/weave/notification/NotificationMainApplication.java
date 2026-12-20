@@ -10,7 +10,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
  * <p>
  * 拆分边界：
  * <ul>
- *   <li>入口：MQ（{@code notification_create_queue}、{@code post_action_queue_4}）+ HTTP {@code /api/notification/**}；</li>
+ *   <li>入口：MQ（{@code notification_create_queue}）+ HTTP {@code /api/notification/**}；</li>
  *   <li>存储：独立库 {@code weave-notification}，与私信库 {@code weave-message} 无任何外键/联表；</li>
  *   <li>出口：只发 MQ（{@code push.exchange}），不持有长连接 —— 推送由 ws-service 完成。</li>
  * </ul>

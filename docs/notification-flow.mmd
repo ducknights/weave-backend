@@ -8,15 +8,13 @@ flowchart TB
     A5["审核结果<br/>post-service"]
   end
 
-  subgraph MQ["② RabbitMQ"]
+  subgraph MQ["② RabbitMQ：唯一入口"]
     direction LR
-    Q4[["post_action_queue_4<br/>topic · 第 4 条只给通知"]]
     FWD["post-service 转发<br/>消费 queue_1 后再发"]
     QC[["notification_create_queue<br/>notification.create · 手动 ACK"]]
-    DLQ1["notification_create_queue_dlq"]
   end
 
-  A1 -->|post.action| Q4
+  A1 -->|notification.create| QC
   A2 -->|post.action| FWD
   FWD -->|notification.create| QC
   A3 -->|notification.create| QC
@@ -25,19 +23,16 @@ flowchart TB
 
   subgraph SV["③ 落库：确认即真相"]
     direction LR
-    C4["PostActionNotificationConsumer<br/>仅 LIKE 生成，COMMENT 跳过"]
     CC["NotificationCreateConsumer<br/>手动 ACK"]
     SVC["NotificationService.create()<br/>校验 → 过滤自交互 → upsert"]
-    DB[("notification 表<br/>uk_dedup 幂等 + actor_count 聚合")]
+    DB[("notification 表（独立库）<br/>uk_dedup 幂等 + actor_count 聚合")]
+    DLQ1["notification_create_queue_dlq"]
   end
 
-  Q4 --> C4
   QC --> CC
-  C4 --> SVC
   CC --> SVC
   SVC --> DB
   CC -.->|basicNack requeue=false| DLQ1
-  C4 -.->|异常只记日志，不阻塞链路| DLQ1
 
   subgraph PS["④⑤ 推送任务与载荷组装"]
     direction LR
@@ -81,8 +76,8 @@ flowchart TB
   classDef push fill:#f5f3ff,stroke:#7c3aed,color:#6d28d9
   classDef client fill:#f0fdfa,stroke:#0d9488,color:#0f766e
   class A1,A2,A3,A4,A5 producer
-  class Q4,QC,QP queue
-  class FWD,C4,CC,SVC,PTC,BP,ENQ service
+  class QC,QP queue
+  class FWD,CC,SVC,PTC,BP,ENQ service
   class DB db
   class DLQ1,DLQ2 dlq
   class EX,PUSH push

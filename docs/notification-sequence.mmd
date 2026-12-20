@@ -1,7 +1,7 @@
 sequenceDiagram
   autonumber
   participant P as 生产方<br/>post-service
-  participant Q4 as post_action_queue_4
+  participant QC as notification_create_queue
   participant C as CreateConsumer<br/>+ create()
   participant DB as notification 表
   participant QP as notification_push_queue
@@ -9,12 +9,12 @@ sequenceDiagram
   participant EX as push.exchange fanout
   participant CL as 实例 → 客户端
 
-  P->>Q4: post.action（点赞）
-  Q4->>C: 投递（MANUAL ACK）
+  P->>QC: notification.create（点赞）
+  QC->>C: 投递（MANUAL ACK）
   C->>DB: create() → upsert（去重 + 聚合）
   DB-->>C: notificationId（回查真实主键）
   C->>QP: enqueue(id)
-  C-->>Q4: basicAck
+  C-->>QC: basicAck
   QP->>T: 投递
   T->>DB: 按 id 回查 + COUNT 未读
   DB-->>T: NotificationVo + UnreadCountVo

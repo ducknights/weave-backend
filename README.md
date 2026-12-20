@@ -125,21 +125,20 @@ flowchart LR
     POST["post-service"] -->|post.action| MQ
     POST -->|post.sync| MQ
     POST -->|post.cache| MQ
-    POST -->|notification.create| NQ[("notification_exchange")]
+    POST -->|notification.create| NQ[("notification.exchange")]
     CMT["comment-service"] -->|post.action / notification.create| MQ
     USR["user-service"] -->|notification.create| NQ
-    MSG["message-service"] -->|push.exchange| FAN[("fanout 广播")]
+    MSG["im-service / notification-service"] -->|push.exchange| FAN[("fanout 广播")]
 
     MQ -->|captcha_queue| CAPTCHA["captcha-service"]
     MQ -->|reset_password_queue| CAPTCHA
     MQ -->|post_action_queue_1| POSTC["post-service<br/>计数更新 + 评论通知"]
     MQ -->|post_action_queue_2| REC["recommend-service<br/>行为入库"]
     MQ -->|post_action_queue_3| USR2["user-service<br/>我的点赞 / 收藏"]
-    MQ -->|post_action_queue_4| MSG4["message-service<br/>点赞 / 收藏通知"]
     MQ -->|post_sync_queue| SEARCH["search-service<br/>写入 ES"]
     MQ -->|post_cache_queue| POSTC2["post-service<br/>缓存重建"]
-    NQ -->|notification_create_queue| MSG2["message-service<br/>唯一落库点（手动 ACK + 死信）"]
-    FAN -->|每实例一条匿名队列| MSG3["message-service<br/>各实例推本地连接"]
+    NQ -->|notification_create_queue| NMSG["notification-service<br/>唯一落库点（手动 ACK + 死信）"]
+    FAN -->|每实例一条匿名队列| WS["ws-service<br/>各实例推本地连接"]
 ```
 
 > 带死信队列的链路：`post.action`、`post.sync`、`post.cache`、`notification.create`。消费失败重试耗尽的进入 `*_dlq`，便于事后补偿。

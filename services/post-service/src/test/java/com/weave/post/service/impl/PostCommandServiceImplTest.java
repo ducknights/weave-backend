@@ -16,6 +16,9 @@ import com.weave.post.model.enums.PostStatus;
 import com.weave.post.service.PostStateMachineService;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.constant.CacheKey;
+import com.weave.redis.bloom.BloomService;
+import com.weave.model.constant.NotificationType;
+import com.weave.model.model.dto.NotificationMessageDto;
 import com.weave.redis.util.RedisUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +56,8 @@ class PostCommandServiceImplTest {
     private MQUtil mqUtil;
     @Mock
     private PostStateMachineService stateMachineService;
+    @Mock
+    private BloomService bloomService;
 
     @InjectMocks
     private PostCommandServiceImpl postCommandService;
@@ -337,6 +342,7 @@ class PostCommandServiceImplTest {
 
             verify(redisUtil, never()).incrementHash(anyString(), anyString(), anyInt());
             verify(mqUtil, never()).sendPostAction(any());
+            verify(mqUtil, never()).sendNotification(any());
         }
 
         @Test
@@ -350,6 +356,24 @@ class PostCommandServiceImplTest {
             String expectedPostKey = CacheKeyUtil.buildCacheKey(CacheKey.POST_HASH, POST_ID);
             verify(redisUtil).incrementHash(expectedPostKey, PostOperation.LIKE_COUNT, 1);
             verify(mqUtil).sendPostAction(argThat(msg -> PostOperation.LIKE.equals(msg.getAction())));
+            // 点赞通知走 notification.create，收件人是帖主
+            verify(mqUtil).sendNotification(argThat((NotificationMessageDto msg) ->
+                    AUTHOR_ID.equals(msg.getToUserId())
+                            && OTHER_USER_ID.equals(msg.getActorId())
+                            && NotificationType.LIKE == msg.getType()
+                            && POST_ID.equals(msg.getBizId())));
+        }
+
+        @Test
+        @DisplayName("自己赞自己的帖子 - 不产生通知")
+        void shouldNotNotifyWhenLikingOwnPost() {
+            when(postMapper.selectById(POST_ID)).thenReturn(buildPost(PostStatus.PUBLIC));
+            setupLikedCache(AUTHOR_ID, POST_ID, false);
+
+            postCommandService.like(AUTHOR_ID, POST_ID);
+
+            verify(mqUtil).sendPostAction(argThat(msg -> PostOperation.LIKE.equals(msg.getAction())));
+            verify(mqUtil, never()).sendNotification(any());
         }
 
         @Test
@@ -362,6 +386,7 @@ class PostCommandServiceImplTest {
 
             verify(redisUtil, never()).incrementHash(anyString(), anyString(), anyInt());
             verify(mqUtil, never()).sendPostAction(any());
+            verify(mqUtil, never()).sendNotification(any());
         }
 
         @Test

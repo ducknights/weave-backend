@@ -105,6 +105,9 @@ MQ 拓扑不变：`notification.exchange` / `notification_create_queue` / `notif
 2. 停 im-service → 启动 notification-service（4320）→ 启动 im-service。
 3. 网关生效后验证 §7。
 4. 确认 `weave-message` 里只剩 `im_*` 三张表。
+5. **删除 broker 上的孤儿队列**：`post_action_queue_4` 与 `post_action_queue_4_dlq` 已不再声明，
+   但 broker 上仍会保留（没人消费会持续堆积）。上线前在控制台确认深度后删除。
+   点赞通知现在由 post-service 直接发 `notification.create`，与评论/关注走同一条通道。
 
 ---
 
@@ -123,7 +126,7 @@ MQ 拓扑不变：`notification.exchange` / `notification_create_queue` / `notif
 - [ ] `GET /api/notification/list` 正常返回（游标分页）
 - [ ] `GET /api/notification/unread-count` 数字与库内 `COUNT(*)` 一致
 - [ ] `POST /api/notification/read`、`/read-all` 生效，`notification:unread` 能推送
-- [ ] 点赞 → 对方收到 `notification:push`（`post_action_queue_4` 消费者已迁）
+- [ ] 点赞 → 对方收到 `notification:push`（post-service 点赞时直接发 `notification.create`）
 - [ ] 回复/关注/审核 → `notification_create_queue` 落库成功
 - [ ] 聚合与幂等：同帖多次赞 = 一行 + `actor_count` 递增
 - [ ] 死信：制造一条非法消息，确认进 `notification_create_queue_dlq`
