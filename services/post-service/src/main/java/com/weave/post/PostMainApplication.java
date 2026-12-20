@@ -9,19 +9,14 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 /**
  * 内容服务启动类。
  * <p>
- * 合并了原 draft-service（投稿/审核）与 post-service（已发布内容），两者共用单库 {@code weave-post}：
- * 审核通过后的发布动作在本进程内完成，不再经由 RabbitMQ 往返。
+ * 只有一个领域根包 {@code com.weave.post}：原 draft-service 的投稿/审核已并成同一个 Post 聚合
+ * （草稿是 Post 的状态，不再是独立实体/包），与已发布内容共用单库 {@code weave-post}。
  * <p>
- * 注意两处必须显式声明：
- * <ul>
- *   <li>{@code scanBasePackages}：草稿相关 Bean/MyBatis Mapper 在 {@code com.weave.draft} 包下，
- *       不写会静默不注册；</li>
- *   <li>{@code @EnableScheduling}：直传孤儿文件清理任务依赖它，漏写不会报错、只是永远不执行。</li>
- * </ul>
+ * {@code @EnableScheduling} 必须保留：直传孤儿文件清理任务依赖它，漏写不会报错、只是永远不执行。
  */
-@SpringBootApplication(scanBasePackages = {"com.weave.post", "com.weave.draft"})
+@SpringBootApplication
 @EnableDiscoveryClient
-@EnableFeignClients(basePackages = {"com.weave.post", "com.weave.draft"})
+@EnableFeignClients(basePackages = "com.weave.post")
 @EnableScheduling
 public class PostMainApplication {
     public static void main(String[] args) {

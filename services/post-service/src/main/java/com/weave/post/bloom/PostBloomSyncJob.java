@@ -3,6 +3,7 @@ package com.weave.post.bloom;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.weave.post.mapper.PostMapper;
 import com.weave.post.model.entity.Post;
+import com.weave.post.model.enums.PostStatus;
 import com.weave.redis.bloom.BloomProperties;
 import com.weave.redis.bloom.BloomResource;
 import com.weave.redis.bloom.BloomService;
@@ -37,7 +38,11 @@ public class PostBloomSyncJob extends BloomSyncJob {
 
     @Override
     protected List<Object> fetchPage(Object cursor, int limit) {
-        LambdaQueryWrapper<Post> query = new LambdaQueryWrapper<Post>().select(Post::getPostId);
+        // 合并后 post 表里还有草稿/审核中/驳回的行；Bloom 只登记“已是帖子”的 id（保持历史语义：
+        // PUBLIC/HIDDEN/DELETED 都算，已删除的帖子在改动前就已被登记）。草稿 id 不提前放进来。
+        LambdaQueryWrapper<Post> query = new LambdaQueryWrapper<Post>()
+                .select(Post::getPostId)
+                .in(Post::getStatus, PostStatus.PUBLIC, PostStatus.HIDDEN, PostStatus.DELETED);
         if (cursor != null) {
             query.gt(Post::getPostId, cursor);
         }
@@ -49,7 +54,9 @@ public class PostBloomSyncJob extends BloomSyncJob {
     protected List<Object> fetchSince(Instant since, Object cursor, int limit) {
         LambdaQueryWrapper<Post> query = new LambdaQueryWrapper<Post>()
                 .select(Post::getPostId)
-                .gt(Post::getCreatedTime, LocalDateTime.ofInstant(since, ZoneId.systemDefault()));
+                .in(Post::getStatus, PostStatus.PUBLIC, PostStatus.HIDDEN, PostStatus.DELETED)
+                // 合并后 created_time 是草稿创建时间；对账“新成为帖子”的时间应看 published_time
+                .gt(Post::getPublishedTime, LocalDateTime.ofInstant(since, ZoneId.systemDefault()));
         if (cursor != null) {
             query.gt(Post::getPostId, cursor);
         }

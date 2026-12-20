@@ -1,7 +1,6 @@
 package com.weave.post.service.impl;
 
 import com.weave.model.constant.PostOperation;
-import com.weave.post.model.dto.DraftPublishMessageDto;
 import com.weave.model.model.dto.PostSyncMessageDto;
 import com.weave.model.util.CacheKeyUtil;
 import com.weave.post.exception.BusinessException;
@@ -13,6 +12,7 @@ import com.weave.post.model.entity.PostResource;
 import com.weave.post.model.enums.PostApiStatus;
 import com.weave.post.model.enums.PostStateEvent;
 import com.weave.post.model.enums.PostStatus;
+import com.weave.post.service.DraftUploadService;
 import com.weave.post.service.PostStateMachineService;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.constant.CacheKey;
@@ -28,6 +28,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
@@ -58,6 +60,12 @@ class PostCommandServiceImplTest {
     private PostStateMachineService stateMachineService;
     @Mock
     private BloomService bloomService;
+    @Mock
+    private DraftUploadService draftUploadService;
+    @Mock
+    private RedissonClient redissonClient;
+    @Mock
+    private RLock claimLock;
 
     @InjectMocks
     private PostCommandServiceImpl postCommandService;
@@ -85,69 +93,6 @@ class PostCommandServiceImplTest {
                 .collectCount(0)
                 .commentCount(0)
                 .build();
-    }
-
-    // ========================= publishFromDraft =========================
-    @Nested
-    @DisplayName("publishFromDraft 草稿发布")
-    class PublishFromDraftTests {
-
-        @Test
-        @DisplayName("发布草稿 - 无资源时正常落库并发送消息")
-        void shouldPublishDraftWithoutResources() {
-            DraftPublishMessageDto message = DraftPublishMessageDto.builder()
-                    .draftId(11L)
-                    .userId(AUTHOR_ID)
-                    .clubId(10L)
-                    .title("新帖子")
-                    .content("内容")
-                    .build();
-            when(postMapper.insert(any(Post.class))).thenAnswer(inv -> {
-                Post p = inv.getArgument(0);
-                p.setPostId(9999L);
-                return 1;
-            });
-
-            postCommandService.publishFromDraft(message);
-
-            // 验证插入帖子
-            ArgumentCaptor<Post> postCaptor = ArgumentCaptor.forClass(Post.class);
-            verify(postMapper).insert(postCaptor.capture());
-            Post saved = postCaptor.getValue();
-            assertEquals(AUTHOR_ID, saved.getUserId());
-            assertEquals(PostStatus.PUBLIC, saved.getStatus());
-            assertEquals(0, saved.getLikeCount());
-            // 不插入资源
-            verifyNoInteractions(postResourceMapper);
-            // 只发 ES 同步消息；发布回执链路已随合并删除
-            verify(mqUtil).sendToES(any(PostSyncMessageDto.class));
-        }
-
-        @Test
-        @DisplayName("发布草稿 - 携带资源时逐条插入 PostResource")
-        void shouldPublishDraftWithResources() {
-            DraftPublishMessageDto message = DraftPublishMessageDto.builder()
-                    .draftId(12L)
-                    .userId(AUTHOR_ID)
-                    .title("带资源")
-                    .content("...")
-                    .resources(List.of("/img/a.jpg", "/img/b.jpg"))
-                    .build();
-            when(postMapper.insert(any(Post.class))).thenAnswer(inv -> {
-                Post p = inv.getArgument(0);
-                p.setPostId(555L);
-                return 1;
-            });
-
-            postCommandService.publishFromDraft(message);
-
-            ArgumentCaptor<PostResource> resourceCaptor = ArgumentCaptor.forClass(PostResource.class);
-            verify(postResourceMapper, times(2)).insert(resourceCaptor.capture());
-            List<PostResource> inserted = resourceCaptor.getAllValues();
-            assertEquals(555L, inserted.get(0).getPostId());
-            assertEquals("/img/a.jpg", inserted.get(0).getResourcePath());
-            assertEquals("/img/b.jpg", inserted.get(1).getResourcePath());
-        }
     }
 
     // ========================= updatePost =========================
