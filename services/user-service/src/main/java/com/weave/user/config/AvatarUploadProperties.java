@@ -5,7 +5,6 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 import org.springframework.util.unit.DataSize;
 
-import java.time.Duration;
 import java.util.Set;
 
 /**
@@ -24,11 +23,6 @@ public class AvatarUploadProperties {
      * 是否启用头像直传；关闭后 presign 接口返回 503，前端回退到 multipart 中转接口
      */
     private boolean enabled = true;
-
-    /**
-     * 预签名上传 URL 有效期
-     */
-    private Duration presignExpiry = Duration.ofMinutes(5);
 
     /**
      * 头像大小上限；前端裁切压缩后通常只有几十 KB

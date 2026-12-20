@@ -78,8 +78,6 @@ weave:
     # 头像直传：presign 签发 PUT URL → 浏览器直传 → confirm 写入 user_info.avatar
     avatar-upload:
       enabled: true
-      # 预签名上传 URL 有效期
-      presign-expiry: 5m
       # 头像大小上限（前端裁切压缩后通常只有几十 KB）
       max-size: 2MB
       # 头像对象 Key 前缀：avatar/{userId}/{uuid}.{ext}

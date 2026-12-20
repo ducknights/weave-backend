@@ -1,8 +1,6 @@
 package com.weave.user.controller;
 
 import com.weave.user.model.dto.AvatarConfirmDto;
-import com.weave.user.model.dto.AvatarPresignDto;
-import com.weave.user.model.vo.AvatarPresignVo;
 import com.weave.user.model.vo.UserInfoVo;
 import com.weave.user.service.AvatarUploadService;
 import com.weave.user.service.UserInfoService;
@@ -88,24 +86,12 @@ public class UserInfoController {
     }
 
     /**
-     * 申请头像直传 URL
+     * 确认头像已上传，校验通过后更新用户头像。
      * <p>
-     * 前端拿到 URL 后直接 PUT 到 MinIO，字节不经过网关和本服务；
-     * 上传完成后调用 {@code /avatar/confirm} 写入用户头像。
+     * 签发已下放到 file-service（{@code POST /api/file/presign}，{@code purpose=AVATAR}，
+     * 返回 {@code tmp/avatar/...} Key）；本接口负责把临时对象转正、复核并写入头像。
      *
-     * @param dto 头像描述（文件名、MIME 类型、大小）
-     * @return 对象 Key、上传 URL 及必须携带的请求头
-     */
-    @PostMapping("/avatar/presign")
-    public ResponseEntity<ApiResult<AvatarPresignVo>> presignAvatar(@RequestBody AvatarPresignDto dto) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(UserApiStatus.SUCCESS.response(avatarUploadService.presign(userId, dto)));
-    }
-
-    /**
-     * 确认头像已上传，校验通过后更新用户头像
-     *
-     * @param dto 申请 URL 时返回的对象 Key
+     * @param dto 上传完成后拿到的对象 Key（tmp/ 或已转正的 avatar/ 前缀）
      * @return 最终头像路径
      */
     @PostMapping("/avatar/confirm")
