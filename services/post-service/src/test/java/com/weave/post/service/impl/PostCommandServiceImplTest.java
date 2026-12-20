@@ -12,7 +12,6 @@ import com.weave.post.model.entity.PostResource;
 import com.weave.post.model.enums.PostApiStatus;
 import com.weave.post.model.enums.PostStateEvent;
 import com.weave.post.model.enums.PostStatus;
-import com.weave.post.service.DraftResourceService;
 import com.weave.post.service.PostStateMachineService;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.constant.CacheKey;
@@ -60,8 +59,6 @@ class PostCommandServiceImplTest {
     private PostStateMachineService stateMachineService;
     @Mock
     private BloomService bloomService;
-    @Mock
-    private DraftResourceService draftResourceService;
     @Mock
     private RedissonClient redissonClient;
     @Mock

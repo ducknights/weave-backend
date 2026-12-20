@@ -1,16 +1,10 @@
 package com.weave.file.service.impl;
 
-import com.weave.file.config.AvatarUploadProperties;
-import com.weave.file.config.DirectUploadProperties;
 import com.weave.file.exception.BusinessException;
 import com.weave.file.model.enums.UploadApiStatus;
-import com.weave.file.policy.AvatarUploadPolicy;
-import com.weave.file.policy.DraftUploadPolicy;
-import com.weave.file.policy.UploadPolicyRegistry;
 import com.weave.minio.util.MinioUtil;
 import com.weave.model.model.dto.file.FilePromoteItem;
 import com.weave.model.model.dto.file.FilePromoteRequest;
-import com.weave.model.model.dto.file.UploadPurpose;
 import io.minio.StatObjectResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,10 +44,7 @@ class FilePromoteServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        DirectUploadProperties draft = new DirectUploadProperties();
-        AvatarUploadProperties avatar = new AvatarUploadProperties();
-        service = new FilePromoteServiceImpl(minioUtil,
-                new UploadPolicyRegistry(List.of(new DraftUploadPolicy(draft), new AvatarUploadPolicy(avatar))));
+        service = new FilePromoteServiceImpl(minioUtil);
     }
 
     private StatObjectResponse stat() {
@@ -68,7 +59,7 @@ class FilePromoteServiceImplTest {
         when(minioUtil.statObject(TMP)).thenReturn(stat());
 
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of(TMP)));
+                new FilePromoteRequest(1001L, List.of(TMP)));
 
         assertEquals(1, items.size());
         assertTrue(items.get(0).succeeded());
@@ -83,7 +74,7 @@ class FilePromoteServiceImplTest {
         when(minioUtil.statObject(FINAL)).thenReturn(stat());
 
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of(TMP)));
+                new FilePromoteRequest(1001L, List.of(TMP)));
 
         assertTrue(items.get(0).succeeded());
         assertEquals(FINAL, items.get(0).objectName());
@@ -98,7 +89,7 @@ class FilePromoteServiceImplTest {
         when(minioUtil.statObject(TMP)).thenReturn(null);
 
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of(TMP)));
+                new FilePromoteRequest(1001L, List.of(TMP)));
 
         assertFalse(items.get(0).succeeded());
         assertEquals(UploadApiStatus.FILE_NOT_FOUND.getMsg(), items.get(0).error());
@@ -110,7 +101,7 @@ class FilePromoteServiceImplTest {
     @DisplayName("归属校验：别人的 tmp/ 对象不允许转正")
     void promoteRejectsOtherUsersObject() {
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(2002L, UploadPurpose.DRAFT, List.of(TMP)));
+                new FilePromoteRequest(2002L, List.of(TMP)));
 
         assertFalse(items.get(0).succeeded());
         assertEquals(UploadApiStatus.FILE_ACCESS_DENIED.getMsg(), items.get(0).error());
@@ -127,7 +118,7 @@ class FilePromoteServiceImplTest {
         when(minioUtil.statObject(avatarTmp)).thenReturn(stat());
 
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.AVATAR, List.of(avatarTmp)));
+                new FilePromoteRequest(1001L, List.of(avatarTmp)));
 
         assertTrue(items.get(0).succeeded());
         assertEquals(avatarFinal, items.get(0).objectName());
@@ -138,7 +129,7 @@ class FilePromoteServiceImplTest {
     @DisplayName("路径穿越被拒")
     void promoteRejectsPathTraversal() {
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of("tmp/1001/../1002/x.jpg")));
+                new FilePromoteRequest(1001L, List.of("tmp/1001/../1002/x.jpg")));
 
         assertFalse(items.get(0).succeeded());
         assertEquals(UploadApiStatus.FILE_PATH_INVALID.getMsg(), items.get(0).error());
@@ -156,7 +147,7 @@ class FilePromoteServiceImplTest {
         when(minioUtil.statObject(missingTmp)).thenReturn(null);
 
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of(okTmp, missingTmp)));
+                new FilePromoteRequest(1001L, List.of(okTmp, missingTmp)));
 
         assertEquals(2, items.size());
         assertTrue(items.get(0).succeeded());
@@ -169,7 +160,7 @@ class FilePromoteServiceImplTest {
     void promoteRequiresUser() {
         assertEquals(UploadApiStatus.UNAUTHORIZED,
                 assertThrows(BusinessException.class,
-                        () -> service.promote(new FilePromoteRequest(null, UploadPurpose.DRAFT, List.of(TMP))))
+                        () -> service.promote(new FilePromoteRequest(null, List.of(TMP))))
                         .getStatus());
     }
 }

@@ -87,23 +87,6 @@ weave:
     secret: ${INTERNAL_SECRET}
   jwt:
     secret: ${JWT_SECRET}
-  file:
-    # 注意：同一个 `weave.file.direct-upload` 前缀被两个服务分别绑定
-    #   - file-service：签发侧（类型白名单、大小上限、分片参数）——唯一签发真相
-    #   - 本服务（内容服务）：验收侧（保存草稿时校验归属/存在/大小/类型）+ 登记表 + 清理任务
-    # 这里的上限必须 ≤ file-service 的签发上限，改配置时两边同步。
-    direct-upload:
-      # 保存草稿时校验的大小上限
-      max-image-size: 10MB
-      max-video-size: 200MB
-      # 保存草稿时校验允许的 MIME 类型
-      allowed-image-types: image/jpeg,image/png
-      allowed-video-types: video/mp4
-      # 未被草稿引用的上传记录保留时长，超时后由定时任务删除对象
-      retention: 7d
-      # 清理任务执行时间（默认每天 04:00）
-      cleanup-cron: "0 0 4 * * ?"
-
 logging:
   level:
     # 打开后可以看到每次发布帖子/预热的增量登记日志：[Bloom] 增量登记: resource=POST, id=...

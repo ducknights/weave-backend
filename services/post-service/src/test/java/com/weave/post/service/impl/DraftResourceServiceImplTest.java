@@ -1,49 +1,33 @@
 package com.weave.post.service.impl;
 
-import com.weave.minio.util.MinioUtil;
 import com.weave.model.model.dto.file.FilePromoteItem;
 import com.weave.model.model.dto.file.FilePromoteRequest;
-import com.weave.model.model.dto.file.UploadPurpose;
-import com.weave.post.config.DirectUploadProperties;
 import com.weave.post.exception.BusinessException;
 import com.weave.post.feign.UploadFeignClient;
-import com.weave.post.mapper.FileObjectRecordMapper;
-import com.weave.post.model.entity.FileObjectRecord;
 import com.weave.post.model.enums.DraftApiStatus;
-import com.weave.post.model.vo.FileObjectInfo;
-import com.weave.post.service.DraftResourceService;
-import com.weave.post.service.DraftUploadPolicy;
-import io.minio.StatObjectResponse;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
- * 确认链路测试：tmp/ → 转正 → 校验 → 登记；以及各类拒绝路径。
+ * 草稿资源确认：tmp/ → 正式 Key。业务服务不再做类型/大小校验，只负责转正与归属。
  */
 @ExtendWith(MockitoExtension.class)
-@DisplayName("DraftResourceServiceImpl 草稿资源确认")
+@DisplayName("DraftResourceServiceImpl 转正")
 class DraftResourceServiceImplTest {
 
     private static final Long USER_ID = 7L;
@@ -51,114 +35,73 @@ class DraftResourceServiceImplTest {
     private static final String FINAL = "7/a.jpg";
 
     @Mock
-    private MinioUtil minioUtil;
-    @Mock
-    private FileObjectRecordMapper objectRecordMapper;
-    @Mock
     private UploadFeignClient uploadFeignClient;
 
+    @InjectMocks
     private DraftResourceServiceImpl service;
 
-    @BeforeEach
-    void setUp() {
-        DirectUploadProperties properties = new DirectUploadProperties();
-        service = new DraftResourceServiceImpl(minioUtil, properties, objectRecordMapper,
-                new DraftUploadPolicy(properties), uploadFeignClient);
-    }
-
-    private StatObjectResponse stat(String contentType, long size) {
-        StatObjectResponse response = mock(StatObjectResponse.class);
-        org.mockito.Mockito.lenient().when(response.contentType()).thenReturn(contentType);
-        org.mockito.Mockito.lenient().when(response.size()).thenReturn(size);
-        return response;
-    }
-
     @Test
-    @DisplayName("tmp/ Key 会转正为正式 Key，并按正式 Key 登记 PENDING")
+    @DisplayName("tmp/ Key 转正为正式 Key，顺序保持不变")
     void resolvePromotesTmpKey() {
         when(uploadFeignClient.promote(any(FilePromoteRequest.class)))
                 .thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
-        StatObjectResponse promoted = stat("image/jpeg", 1024L);
-        when(minioUtil.statObject(FINAL)).thenReturn(promoted);
 
-        DraftResourceService.ResolvedResources resolved = service.resolve(USER_ID, List.of(TMP));
+        List<String> resolved = service.resolve(USER_ID, List.of(TMP));
 
-        assertEquals(List.of(FINAL), resolved.objectNames());
-        assertEquals(1024L, resolved.infos().get(FINAL).size());
-        verify(objectRecordMapper).insertPendingIfAbsent(USER_ID, "DRAFT", FINAL, 1024L, "image/jpeg");
-
+        assertEquals(List.of(FINAL), resolved);
         ArgumentCaptor<FilePromoteRequest> captor = ArgumentCaptor.forClass(FilePromoteRequest.class);
         verify(uploadFeignClient).promote(captor.capture());
-        assertEquals(UploadPurpose.DRAFT, captor.getValue().purpose());
+        assertEquals(USER_ID, captor.getValue().userId());
         assertEquals(List.of(TMP), captor.getValue().objectNames());
     }
 
     @Test
-    @DisplayName("已经是正式 Key 的资源不转正、不重复登记（保留 REFERENCED 语义）")
-    void resolveKeepsFinalKeyUntouched() {
-        StatObjectResponse existing = stat("image/png", 10L);
-        when(minioUtil.statObject(FINAL)).thenReturn(existing);
-
-        DraftResourceService.ResolvedResources resolved = service.resolve(USER_ID, List.of(FINAL));
-
-        assertEquals(List.of(FINAL), resolved.objectNames());
+    @DisplayName("已经是正式 Key：不转正，原样返回（编辑时前端可能回传上次的 Key）")
+    void resolveKeepsFinalKey() {
+        assertEquals(List.of(FINAL), service.resolve(USER_ID, List.of(FINAL)));
         verifyNoInteractions(uploadFeignClient);
-        verify(objectRecordMapper, never()).insertPendingIfAbsent(anyLong(), anyString(), anyString(), any(), anyString());
     }
 
     @Test
-    @DisplayName("混合输入：tmp 与正式 Key 都保留原有顺序")
+    @DisplayName("混合输入：tmp 转正、正式 Key 保留，顺序不变")
     void resolveKeepsOrderForMixedInput() {
         String final2 = "7/b.png";
         when(uploadFeignClient.promote(any())).thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
-        StatObjectResponse first = stat("image/jpeg", 1L);
-        StatObjectResponse second = stat("image/png", 2L);
-        when(minioUtil.statObject(FINAL)).thenReturn(first);
-        when(minioUtil.statObject(final2)).thenReturn(second);
 
-        DraftResourceService.ResolvedResources resolved = service.resolve(USER_ID, List.of(final2, TMP));
-
-        assertEquals(List.of(final2, FINAL), resolved.objectNames());
+        assertEquals(List.of(final2, FINAL), service.resolve(USER_ID, List.of(final2, TMP)));
     }
 
     @Test
-    @DisplayName("别人的 tmp/ Key 直接拒绝，不发起转正")
+    @DisplayName("空资源：不调用转正")
+    void resolveEmpty() {
+        assertEquals(List.of(), service.resolve(USER_ID, List.of()));
+        verifyNoInteractions(uploadFeignClient);
+    }
+
+    @Test
+    @DisplayName("别人的 tmp/ Key 拒绝，不发起转正")
     void resolveRejectsOtherUsersTmpKey() {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.resolve(USER_ID, List.of("tmp/8/a.jpg")));
 
         assertEquals(DraftApiStatus.FILE_ACCESS_DENIED, ex.getStatus());
-        verifyNoInteractions(uploadFeignClient);
+        verify(uploadFeignClient, never()).promote(any());
     }
 
     @Test
-    @DisplayName("非受管前缀（如绝对路径、外部 URL）拒绝")
-    void resolveRejectsUnmanagedKey() {
+    @DisplayName("别人的正式 Key 拒绝")
+    void resolveRejectsOtherUsersFinalKey() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.resolve(USER_ID, List.of("/etc/passwd")));
+                () -> service.resolve(USER_ID, List.of("8/a.jpg")));
 
         assertEquals(DraftApiStatus.FILE_ACCESS_DENIED, ex.getStatus());
-        verifyNoInteractions(uploadFeignClient);
     }
 
     @Test
-    @DisplayName("转正失败（临时对象不存在）映射为 FILE_NOT_FOUND，不写登记")
+    @DisplayName("转正失败（临时对象不存在）映射为 FILE_NOT_FOUND")
     void resolveMapsPromoteFailure() {
         when(uploadFeignClient.promote(any()))
-                .thenReturn(List.of(FilePromoteItem.failure(TMP, 404, "文件不存在或尚未上传完成")));
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.resolve(USER_ID, List.of(TMP)));
-
-        assertEquals(DraftApiStatus.FILE_NOT_FOUND, ex.getStatus());
-        verify(objectRecordMapper, never()).insertPendingIfAbsent(anyLong(), anyString(), anyString(), any(), anyString());
-    }
-
-    @Test
-    @DisplayName("转正后 stat 不到对象：FILE_NOT_FOUND")
-    void resolveFailsWhenObjectMissingAfterPromote() {
-        when(uploadFeignClient.promote(any())).thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
-        when(minioUtil.statObject(FINAL)).thenReturn(null);
+                .thenReturn(List.of(FilePromoteItem.failure(TMP, 404, "文件不存在")));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.resolve(USER_ID, List.of(TMP)));
@@ -167,56 +110,13 @@ class DraftResourceServiceImplTest {
     }
 
     @Test
-    @DisplayName("类型/大小不合规：删除对象与登记并抛错")
-    void resolveDeletesInvalidObject() {
-        StatObjectResponse tooLarge = stat("video/mp4", 300L * 1024 * 1024);
-        when(minioUtil.statObject(FINAL)).thenReturn(tooLarge);
+    @DisplayName("file-service 不可用 → UPLOAD_SERVICE_UNAVAILABLE")
+    void resolveMapsServiceFailure() {
+        when(uploadFeignClient.promote(any())).thenThrow(new RuntimeException("timeout"));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.resolve(USER_ID, List.of(FINAL)));
+                () -> service.resolve(USER_ID, List.of(TMP)));
 
-        assertEquals(DraftApiStatus.FILE_TOO_LARGE, ex.getStatus());
-        verify(minioUtil).deleteFile(FINAL);
-        verify(objectRecordMapper).deleteByObjectKey(FINAL, USER_ID);
-    }
-
-    @Test
-    @DisplayName("markReferenced 只标记本批校验通过的 Key")
-    void markReferencedOnlyKnownKeys() {
-        Map<String, FileObjectInfo> infos = Map.of(FINAL, new FileObjectInfo(FINAL, 1L, "image/jpeg"));
-
-        service.markReferenced(USER_ID, List.of(FINAL, "7/unknown.jpg"), infos);
-
-        verify(objectRecordMapper).markReferenced(FINAL, USER_ID);
-        verify(objectRecordMapper, never()).markReferenced(eq("7/unknown.jpg"), anyLong());
-    }
-
-    @Test
-    @DisplayName("markUnreferenced 忽略非受管 Key 与别人的 Key")
-    void markUnreferencedSkipsForeignKeys() {
-        service.markUnreferenced(USER_ID, List.of("/etc/passwd", "8/a.jpg", FINAL));
-
-        verify(objectRecordMapper).markUnreferenced(FINAL, USER_ID);
-        verify(objectRecordMapper, never()).markUnreferenced(eq("/etc/passwd"), anyLong());
-        verify(objectRecordMapper, never()).markUnreferenced(eq("8/a.jpg"), anyLong());
-    }
-
-    @Test
-    @DisplayName("清理：删除超过保留期的 PENDING 对象与记录")
-    void cleanupDeletesExpiredPendingObjects() {
-        FileObjectRecord row = FileObjectRecord.builder()
-                .id(1L).userId(USER_ID).purpose("DRAFT").objectKey(FINAL).status("PENDING")
-                .createdTime(LocalDateTime.now().minusDays(30)).build();
-        when(objectRecordMapper.selectExpiredPending(any(), eq(200)))
-                .thenReturn(List.of(row))
-                .thenReturn(List.of());
-        when(minioUtil.deleteFile(FINAL)).thenReturn(true);
-
-        int cleaned = service.cleanupExpired();
-
-        assertEquals(1, cleaned);
-        verify(minioUtil).deleteFile(FINAL);
-        verify(objectRecordMapper).deleteById(1L);
-        assertTrue(true);
+        assertEquals(DraftApiStatus.UPLOAD_SERVICE_UNAVAILABLE, ex.getStatus());
     }
 }

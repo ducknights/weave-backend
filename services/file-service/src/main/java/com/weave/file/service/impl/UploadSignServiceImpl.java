@@ -1,24 +1,19 @@
 package com.weave.file.service.impl;
 
-import com.weave.model.constant.Header;
-import com.weave.model.model.dto.file.FilePresignItem;
-import com.weave.model.model.dto.file.FilePresignRequest;
-import com.weave.model.model.dto.file.MultipartAbortRequest;
-import com.weave.model.model.dto.file.MultipartCompleteRequest;
-import com.weave.model.model.dto.file.MultipartCompletedPart;
-import com.weave.model.model.dto.file.MultipartInitRequest;
-import com.weave.model.model.dto.file.MultipartInitResult;
-import com.weave.model.model.dto.file.MultipartPartItem;
-import com.weave.model.model.dto.file.MultipartPartsRequest;
-import com.weave.model.model.dto.file.UploadPurpose;
-import com.weave.minio.util.MinioUtil;
 import com.weave.file.config.DirectUploadProperties;
 import com.weave.file.exception.BusinessException;
+import com.weave.file.model.dto.MultipartCompleteBody;
+import com.weave.file.model.dto.MultipartInitResult;
+import com.weave.file.model.dto.MultipartPartVo;
+import com.weave.file.model.dto.PresignItem;
 import com.weave.file.model.enums.UploadApiStatus;
+import com.weave.file.policy.DraftUploadPolicy;
+import com.weave.file.policy.ObjectKeys;
 import com.weave.file.policy.UploadPolicy;
-import com.weave.file.policy.UploadPolicyRegistry;
 import com.weave.file.service.UploadQuota;
 import com.weave.file.service.UploadSignService;
+import com.weave.minio.util.MinioUtil;
+import com.weave.model.constant.Header;
 import io.minio.messages.Part;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,12 +28,11 @@ import java.util.Map;
 /**
  * 上传签发实现。
  * <p>
- * 职责边界（薄服务）：只算 Key、只做签发、只管分片会话，**不碰对象内容、不写数据库**。
+ * 职责边界（薄服务）：只算 Key、只做签发、只管分片会话，<b>不碰对象内容、不写数据库</b>。
  * <p>
- * 签发一律落在 {@code tmp/} 前缀下：{@code tmp/{userId}/{uuid}.{ext}}，
- * 不区分业务用途（草稿与头像共用同一布局，用途只决定允许的类型与大小）。
- * 正式 Key 只由业务服务确认时的"转正"产生，未转正的对象交给桶生命周期清理，
- * 因此签发阶段不需要任何登记表，file-service 也保持无状态。
+ * 签发一律落在 {@code tmp/} 前缀下：{@code tmp/{userId}/{uuid}.{ext}}。用途不进入 Key，
+ * 只决定用哪套策略（允许类型/大小/有效期）。正式 Key 由业务服务确认时转正产生，
+ * 未转正的对象交给桶生命周期清理，因此签发阶段不需要任何登记表。
  */
 @Slf4j
 @Service
@@ -58,22 +52,18 @@ public class UploadSignServiceImpl implements UploadSignService {
     private static final long MIB = 1024L * 1024L;
 
     private final MinioUtil minioUtil;
-    private final UploadPolicyRegistry policyRegistry;
     private final UploadQuota quota;
     private final DirectUploadProperties directUploadProperties;
+    private final DraftUploadPolicy draftPolicy;
 
     @Override
-    public List<FilePresignItem> presign(FilePresignRequest request) {
-        Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = policyRegistry.get(request.purpose());
+    public List<PresignItem> presign(Long userId, List<String> contentTypes, UploadPolicy policy) {
+        requireUser(userId);
         requireEnabled(policy);
-        List<String> contentTypes = request.contentTypes();
         if (CollectionUtils.isEmpty(contentTypes)) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
         }
-        int maxBatch = request.purpose() == UploadPurpose.AVATAR
-                ? 1 : Math.max(1, directUploadProperties.getMaxFilesPerBatch());
-        if (contentTypes.size() > maxBatch) {
+        if (contentTypes.size() > policy.maxFilesPerBatch()) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
         }
 
@@ -87,31 +77,29 @@ public class UploadSignServiceImpl implements UploadSignService {
         quota.checkAndIncrease(userId, normalized.size());
 
         int expiry = policy.presignExpirySeconds();
-        List<FilePresignItem> result = new ArrayList<>(normalized.size());
+        List<PresignItem> result = new ArrayList<>(normalized.size());
         for (String contentType : normalized) {
-            // 先写 tmp/，业务确认时再转正到正式前缀
             String objectName = policy.buildTmpObjectName(userId, contentType);
             String uploadUrl = minioUtil.presignPut(objectName, contentType, expiry);
-            result.add(new FilePresignItem(objectName, uploadUrl,
+            result.add(new PresignItem(objectName, uploadUrl, "PUT",
                     Map.of(Header.CONTENT_TYPE, contentType), expiry));
-            log.info("签发直传 URL: purpose={}, userId={}, objectName={}, contentType={}",
-                    policy.purpose(), userId, objectName, contentType);
+            log.info("签发直传 URL: userId={}, objectName={}, contentType={}",
+                    userId, objectName, contentType);
         }
         return result;
     }
 
     @Override
-    public MultipartInitResult initMultipart(MultipartInitRequest request) {
-        Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = policyRegistry.get(request.purpose());
+    public MultipartInitResult initMultipart(Long userId, String contentType, long size) {
+        requireUser(userId);
+        UploadPolicy policy = draftPolicy;
         requireEnabled(policy);
         if (!policy.supportsMultipart()) {
             throw new BusinessException(UploadApiStatus.MULTIPART_UNSUPPORTED);
         }
 
-        String contentType = policy.normalizeContentType(request.contentType());
-        long size = request.size();
-        policy.validateTypeAndSize(contentType, size);
+        String normalized = policy.normalizeContentType(contentType);
+        policy.validateTypeAndSize(normalized, size);
 
         long threshold = directUploadProperties.getMultipartThreshold() == null
                 ? 0L : directUploadProperties.getMultipartThreshold().toBytes();
@@ -126,8 +114,8 @@ public class UploadSignServiceImpl implements UploadSignService {
             throw new BusinessException(UploadApiStatus.TOO_MANY_PARTS);
         }
 
-        String objectName = policy.buildTmpObjectName(userId, contentType);
-        String uploadId = minioUtil.createMultipartUpload(objectName, contentType);
+        String objectName = policy.buildTmpObjectName(userId, normalized);
+        String uploadId = minioUtil.createMultipartUpload(objectName, normalized);
         log.info("初始化分片直传: userId={}, objectName={}, size={}, partSize={}, partCount={}",
                 userId, objectName, size, partSize, partCount);
 
@@ -136,84 +124,70 @@ public class UploadSignServiceImpl implements UploadSignService {
     }
 
     @Override
-    public List<MultipartPartItem> signParts(MultipartPartsRequest request) {
-        Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = tmpPolicy();
-        requireOwnership(policy, request.objectName(), userId);
-        if (request.partNumbers() == null || request.partNumbers().isEmpty()) {
+    public List<MultipartPartVo> signParts(Long userId, String objectName, String uploadId,
+                                           List<Integer> partNumbers) {
+        requireUser(userId);
+        requireTmpOwnership(objectName, userId);
+        if (CollectionUtils.isEmpty(partNumbers)) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
         }
         int batchLimit = Math.max(1, directUploadProperties.getMaxPartsPerBatch());
-        if (request.partNumbers().size() > batchLimit) {
+        if (partNumbers.size() > batchLimit) {
             throw new BusinessException(UploadApiStatus.TOO_MANY_PARTS);
         }
 
-        int expiry = policy.presignExpirySeconds();
-        List<MultipartPartItem> result = new ArrayList<>(request.partNumbers().size());
-        for (Integer partNumber : request.partNumbers()) {
+        int expiry = draftPolicy.presignExpirySeconds();
+        List<MultipartPartVo> result = new ArrayList<>(partNumbers.size());
+        for (Integer partNumber : partNumbers) {
             if (partNumber == null || partNumber < 1 || partNumber > HARD_MAX_PARTS) {
                 throw new BusinessException(UploadApiStatus.INVALID_PARAM);
             }
-            String uploadUrl = minioUtil.presignUploadPart(
-                    request.objectName(), request.uploadId(), partNumber, expiry);
-            result.add(new MultipartPartItem(partNumber, uploadUrl, expiry));
+            String uploadUrl = minioUtil.presignUploadPart(objectName, uploadId, partNumber, expiry);
+            result.add(new MultipartPartVo(partNumber, uploadUrl, "PUT", Map.of(), expiry));
         }
         return result;
     }
 
     @Override
-    public String completeMultipart(MultipartCompleteRequest request) {
-        Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = tmpPolicy();
-        requireOwnership(policy, request.objectName(), userId);
-        if (CollectionUtils.isEmpty(request.parts())) {
+    public String completeMultipart(Long userId, String objectName, String uploadId,
+                                    List<MultipartCompleteBody.CompletedPart> parts) {
+        requireUser(userId);
+        requireTmpOwnership(objectName, userId);
+        if (CollectionUtils.isEmpty(parts)) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
         }
 
-        List<Part> parts = new ArrayList<>(request.parts().size());
-        for (MultipartCompletedPart part : request.parts()) {
-            parts.add(new Part(part.partNumber(), normalizeEtag(part.etag())));
+        List<Part> minioParts = new ArrayList<>(parts.size());
+        for (MultipartCompleteBody.CompletedPart part : parts) {
+            minioParts.add(new Part(part.partNumber(), normalizeEtag(part.etag())));
         }
         try {
-            minioUtil.completeMultipartUpload(request.objectName(), request.uploadId(), parts);
+            minioUtil.completeMultipartUpload(objectName, uploadId, minioParts);
         } catch (RuntimeException e) {
             // uploadId 过期 / 不属于该对象 / 分片缺失都会走到这里，统一按会话无效处理
-            log.warn("提交分片失败，uploadId 可能已失效: objectName={}", request.objectName(), e);
+            log.warn("提交分片失败，uploadId 可能已失效: objectName={}", objectName, e);
             throw new BusinessException(UploadApiStatus.MULTIPART_SESSION_INVALID);
         }
-        log.info("分片直传完成: objectName={}, parts={}", request.objectName(), parts.size());
-        return request.objectName();
+        log.info("分片直传完成: objectName={}, parts={}", objectName, minioParts.size());
+        return objectName;
     }
 
     @Override
-    public void abortMultipart(MultipartAbortRequest request) {
-        Long userId = requireUser(request == null ? null : request.userId());
-        requireOwnership(tmpPolicy(), request.objectName(), userId);
+    public void abortMultipart(Long userId, String objectName, String uploadId) {
+        requireUser(userId);
+        requireTmpOwnership(objectName, userId);
         try {
-            minioUtil.abortMultipartUpload(request.objectName(), request.uploadId());
+            minioUtil.abortMultipartUpload(objectName, uploadId);
         } catch (RuntimeException e) {
             // 会话已过期或已 complete：abort 视为幂等
-            log.warn("放弃分片上传失败（可能已失效或已完成）: objectName={}", request.objectName(), e);
+            log.warn("放弃分片上传失败（可能已失效或已完成）: objectName={}", objectName, e);
         }
     }
 
-    /**
-     * 分片会话只作用于 {@code tmp/} 下的临时对象。
-     * <p>
-     * 只有草稿资源支持分片（头像体积小、固定单次 PUT），所以这里用草稿策略；
-     * Key 本身不再携带用途前缀，用途只由调用方在 {@code /multipart/init} 时声明。
-     */
-    private UploadPolicy tmpPolicy() {
-        UploadPolicy policy = policyRegistry.get(UploadPurpose.DRAFT);
-        requireEnabled(policy);
-        return policy;
-    }
-
-    private Long requireUser(Long userId) {
+    private void requireUser(Long userId) {
         if (userId == null) {
             throw new BusinessException(UploadApiStatus.UNAUTHORIZED);
         }
-        return userId;
     }
 
     private void requireEnabled(UploadPolicy policy) {
@@ -223,16 +197,16 @@ public class UploadSignServiceImpl implements UploadSignService {
     }
 
     /**
-     * 归属校验：分片会话只允许作用在 {@code tmp/{prefix}{userId}/} 下的对象
+     * 分片会话只允许作用在本用户 {@code tmp/} 下的对象
      */
-    private void requireOwnership(UploadPolicy policy, String objectName, Long userId) {
+    private void requireTmpOwnership(String objectName, Long userId) {
         if (!StringUtils.hasText(objectName)) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
         }
         if (objectName.contains("..")) {
             throw new BusinessException(UploadApiStatus.FILE_PATH_INVALID);
         }
-        if (!policy.isTmpOwnedBy(objectName, userId)) {
+        if (!ObjectKeys.isTmpOwnedBy(objectName, userId)) {
             throw new BusinessException(UploadApiStatus.FILE_ACCESS_DENIED);
         }
     }

@@ -45,12 +45,10 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Long>> saveDraft(@Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        // 1) 事务外：tmp/ 对象转正 + 校验（含 stat 与类型/大小复核）
-        DraftResourceService.ResolvedResources resolved =
-                draftResourceService.resolve(userId, draftDto.getResPath());
-        draftDto.setResPath(resolved.objectNames());
-        // 2) 本地事务：写 post / post_resource，并标记引用
-        Long draftId = postCommandService.saveDraft(userId, draftDto, resolved.infos());
+        // 1) 事务外：把 tmp/ 对象转正为正式 Key（类型/大小由签发侧保证，这里不再重复校验）
+        draftDto.setResPath(draftResourceService.resolve(userId, draftDto.getResPath()));
+        // 2) 本地事务：写 post / post_resource
+        Long draftId = postCommandService.saveDraft(userId, draftDto);
         return ResponseEntity.ok(DraftApiStatus.SAVE_DRAFT_SUCCESS.response(draftId));
     }
 
@@ -62,10 +60,8 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Void>> updateDraft(@PathVariable Long id, @Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        DraftResourceService.ResolvedResources resolved =
-                draftResourceService.resolve(userId, draftDto.getResPath());
-        draftDto.setResPath(resolved.objectNames());
-        postCommandService.updateDraft(id, userId, draftDto, resolved.infos());
+        draftDto.setResPath(draftResourceService.resolve(userId, draftDto.getResPath()));
+        postCommandService.updateDraft(id, userId, draftDto);
         return ResponseEntity.ok(DraftApiStatus.UPDATE_SUCCESS.response());
     }
 

@@ -14,12 +14,4 @@ public class PostResource {
     private Long id;
     private Long postId;
     private String resourcePath;
-    /**
-     * 文件大小（字节）
-     */
-    private Long fileSize;
-    /**
-     * 文件 MIME 类型
-     */
-    private String contentType;
 }

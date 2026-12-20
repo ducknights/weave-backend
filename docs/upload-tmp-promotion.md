@@ -37,7 +37,7 @@
 - **签发阶段不写任何表**：file-service 保持无状态；
 - **转正是确定性的**：正式 Key = 临时 Key 去掉 `tmp/`，所以重复确认幂等；
 - **先 copy 后删 tmp**：copy 失败时 tmp 保持原样，重试仍可成功；
-- **转正后才写引用记录**：只兜"转正成功但业务落库失败"这一小类正式前缀孤儿。
+- **业务服务零上传配置**：不签发、不复核、不登记、不清理，只做一次转正调用。
 
 ---
 
@@ -63,13 +63,14 @@
 
 | 方法 | 路径 | 入参 | 出参 |
 | --- | --- | --- | --- |
-| POST | `/api/file/presign` | `{purpose, files:[{contentType,size}]}` | `ApiResult<[{objectName,uploadUrl,method,headers,expiresIn}]>` |
+| POST | `/api/file/presign` | `{files:[{contentType,size}]}`（草稿） | `ApiResult<[{objectName,uploadUrl,method,headers,expiresIn}]>` |
+| POST | `/api/file/avatar/presign` | `{files:[{contentType,size}]}`（头像，一次一个） | 同上 |
 | POST | `/api/file/multipart/init` | `{contentType,size}` | `ApiResult<{objectName,uploadId,partSize,partCount,expiresIn}>` |
 | POST | `/api/file/multipart/parts` | `{objectName,uploadId,partNumbers}` | `ApiResult<[{partNumber,uploadUrl,method,headers,expiresIn}]>` |
 | POST | `/api/file/multipart/complete` | `{objectName,uploadId,parts:[{partNumber,etag}]}` | `ApiResult<string>`（临时 Key） |
 | POST | `/api/file/multipart/abort` | `{objectName,uploadId}` | `ApiResult<void>` |
 
-- `purpose`：`DRAFT`（默认）/ `AVATAR`；头像不支持分片，调用 init 会被拒。
+- 用途由**入口**区分，不在请求体里传枚举；头像不支持分片，调用 init 会被拒。
 - 旧的 `/api/draft/file/**`、`POST /api/user/avatar/presign` **已删除**。
 - 读 URL 接口不变：`GET /api/file/url`、`POST /api/file/urls`。
 
@@ -79,8 +80,7 @@
 
 ```json
 // 请求
-{ "userId": 1001, "purpose": "DRAFT",
-  "objectNames": ["tmp/1001/abc.jpg"] }
+{ "userId": 1001, "objectNames": ["tmp/1001/abc.jpg"] }
 // 响应（逐项结果，单项失败不影响其它项）
 [ { "tmpObjectName": "tmp/1001/abc.jpg",
     "objectName": "1001/abc.jpg", "code": 200, "error": null } ]
@@ -111,18 +111,12 @@
 
 ## 4. 数据库变更
 
-执行 [docs/sql/upload-tmp-promotion.sql](sql/upload-tmp-promotion.sql)：
+**没有变更。** 业务服务不再登记"已转正对象"，`file_object_record` 与旧的 `draft_upload_record` 都已删除；
+`post_resource` 也只存 `resource_path`，不再存 `file_size` / `content_type`。
 
-- 新建 `file_object_record`（`user_id, purpose, object_key UNIQUE, file_size, content_type, status, created_time`）；
-- 直接 `DROP TABLE draft_upload_record`：签发即登记的旧方案已废弃，且项目没有存量数据。
-
-`file_object_record` 的语义：
-- `PENDING`：已转正、尚未被业务引用 → 保留期后删除对象；
-- `REFERENCED`：已被 `post_resource` / 业务引用 → 不清；
-- 改稿/删草稿时移除的资源会退回 `PENDING`。
+原因：校验在签发侧（file-service）完成，业务服务不维护第二份真相，也就不需要配套的配置、登记表和清理任务。
 
 ---
-
 ## 5. 部署：桶、CORS、生命周期
 
 执行 [deploy/minio-init.sh](../deploy/minio-init.sh)（幂等）：
@@ -151,21 +145,18 @@ CORS_ORIGIN=http://localhost:5173 \
 | 失败点 | 结果 | 兜底 |
 | --- | --- | --- |
 | PUT 成功但用户没保存 | 对象停在 `tmp/` | 桶生命周期 |
-| 转正 copy 成功、随后 DB 回滚/进程崩溃 | 正式前缀多一个对象 | `file_object_record` 的 PENDING + 清理任务 |
+| 转正 copy 成功、随后 DB 回滚/进程崩溃 | 正式 Key 下多一个对象 | **没有**：接受这个极小窗口 |
 | 转正失败（tmp 不存在） | 保存接口报 404，不写引用 | 用户重传 |
-| 改稿换资源 / 删草稿 | 旧正式对象失去引用 | `markUnreferenced` → PENDING → 清理任务 |
-| 头像转正后写库失败 | 正式前缀孤儿 | **无记录兜底**（user-service 与内容服务不同库）；概率极低，下次 confirm 会再转正同一 Key 并覆盖 |
+| 改稿换资源 / 删草稿 | 旧正式对象失去引用 | **没有**：同上 |
 
-也就是说：`tmp/` 生命周期解决了"最大一类"垃圾（上传后放弃），
-但**正式前缀的孤儿没有被完全消灭**，只是把窗口缩小到"转正成功 + 落库失败"。
-这是一个明确的取舍：不引入跨库登记表，就需要接受这个极小窗口；
-如果毕设答辩要求更严格，可以给 user-service 也加一张轻量记录表。
+这是这一版明确的取舍：**不引入登记表，就不做正式前缀的孤儿回收**。
+理由是没有存量数据、单机演示场景下对象存储冗余可以容忍；换来的是业务服务零上传配置、零定时任务。
+如果以后要求严格清理，再加一张轻量记录表即可，不需要改接口。
 
 ---
-
 ## 7. 配置项
 
-### file-service（签发侧，唯一真相）
+**只有 file-service 有上传配置**（签发侧唯一真相）：
 
 ```yaml
 weave:
@@ -182,47 +173,30 @@ weave:
       max-parts: 1000
       allowed-image-types: image/jpeg,image/png
       allowed-video-types: video/mp4
-```
-
-### 内容服务（验收侧，必须 ≤ 签发侧）
-
-```yaml
-weave:
-  file:
-    direct-upload:
-      max-image-size: 10MB
-      max-video-size: 200MB
-      allowed-image-types: image/jpeg,image/png
-      allowed-video-types: video/mp4
-      retention: 7d
-      cleanup-cron: "0 0 4 * * ?"
-```
-
-### 用户服务（头像验收侧）
-
-```yaml
-weave:
-  file:
     avatar-upload:
       enabled: true
+      presign-expiry: 5m
       max-size: 2MB
       allowed-types: image/jpeg,image/png,image/webp,image/gif
 ```
 
-`presign-expiry` 只保留在 file-service；用户服务不再持有签发参数。
-**没有 `key-prefix`**：Key 布局由代码统一（`{userId}/{uuid}.{ext}`，临时加 `tmp/`），不需要也不应该配置。
+`post-service` 与 `user-service` **没有任何 `weave.file.*` 配置**：
+
+- 它们不签发，所以不需要有效期/分片参数；
+- 它们不复核，所以不需要大小/类型白名单；
+- 它们不登记也不清理，所以不需要 retention / cron；
+- 也没有 `enabled` 开关——前端直传没有后端代理备案，关掉它只会让功能整体消失，开关没有意义。
 
 ---
-
 ## 8. 回归清单
 
 - [x] `mvn -pl services/file-service -am test` 全绿（含转正幂等、归属、部分失败用例）。
-- [x] `mvn -pl services/post-service -am test` 全绿（含 tmp→正式、混合 Key、清理用例）。
+- [x] `mvn -pl services/post-service -am test` 全绿（含 tmp→正式、混合 Key、归属校验用例）。
 - [x] `mvn -pl services/user-service -am test` 全绿（含转正、失败映射、旧头像删除用例）。
 - [x] `mvn -DskipTests install` 全模块通过。
-- [ ] 手工：`POST /api/file/presign` → 直传 → 保存草稿 → 库内 `post_resource` 为 `res/...`，MinIO 下没有对应 `tmp/` 对象。
+- [ ] 手工：`POST /api/file/presign` → 直传 → 保存草稿 → 库内 `post_resource` 为 `{userId}/{uuid}.{ext}`，MinIO 下没有对应 `tmp/` 对象。
 - [ ] 手工：直传后不保存，等（或手工触发）生命周期，确认 `tmp/` 对象被清。
-- [ ] 手工：重复保存同一批临时 Key 两次，不报错、不产生第二个对象。
+- [ ] 手工：重复保存同一批临时 Key 两次，不报错、不产生第二个对象（转正幂等）。
 - [ ] 手工：伪造他人 `tmp/` Key 保存，返回 403 `FILE_ACCESS_DENIED`。
-- [ ] 手工：头像直传 → confirm → `user_info.avatar` 为 `avatar/...`，旧头像对象消失。
+- [ ] 手工：`POST /api/file/avatar/presign` → 直传 → confirm → `user_info.avatar` 为 `{userId}/{uuid}.{ext}`，旧头像对象消失。
 - [ ] 部署：`minio-init.sh` 在全新桶上可重复执行。

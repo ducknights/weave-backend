@@ -4,14 +4,11 @@ import com.weave.minio.util.MinioUtil;
 import com.weave.model.model.dto.UserBriefDto;
 import com.weave.model.model.dto.file.FilePromoteItem;
 import com.weave.model.model.dto.file.FilePromoteRequest;
-import com.weave.model.model.dto.file.UploadPurpose;
-import com.weave.user.config.AvatarUploadProperties;
 import com.weave.user.exception.BusinessException;
 import com.weave.user.feign.UploadFeignClient;
 import com.weave.user.model.dto.UpdateUserInfoDto;
 import com.weave.user.model.eunms.UserApiStatus;
 import com.weave.user.service.UserInfoService;
-import io.minio.StatObjectResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +26,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@DisplayName("头像确认：tmp/ 转正后写入 user_info.avatar")
 class AvatarUploadServiceImplTest {
 
     private static final Long USER_ID = 1L;
@@ -37,7 +35,6 @@ class AvatarUploadServiceImplTest {
 
     private MinioUtil minioUtil;
     private UserInfoService userInfoService;
-    private AvatarUploadProperties properties;
     private UploadFeignClient uploadFeignClient;
     private AvatarUploadServiceImpl service;
 
@@ -46,24 +43,14 @@ class AvatarUploadServiceImplTest {
         minioUtil = mock(MinioUtil.class);
         userInfoService = mock(UserInfoService.class);
         uploadFeignClient = mock(UploadFeignClient.class);
-        properties = new AvatarUploadProperties();
-        service = new AvatarUploadServiceImpl(minioUtil, userInfoService, properties, uploadFeignClient);
-    }
-
-    private StatObjectResponse stat(long size, String contentType) {
-        StatObjectResponse stat = mock(StatObjectResponse.class);
-        when(stat.size()).thenReturn(size);
-        when(stat.contentType()).thenReturn(contentType);
-        return stat;
+        service = new AvatarUploadServiceImpl(minioUtil, userInfoService, uploadFeignClient);
     }
 
     @Test
-    @DisplayName("confirm：tmp/ Key 先转正再写库，返回正式 Key")
+    @DisplayName("tmp/ Key：先转正再写入正式 Key")
     void confirmPromotesTmpKey() {
         when(uploadFeignClient.promote(any(FilePromoteRequest.class)))
                 .thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
-        StatObjectResponse existing = stat(2048L, "image/jpeg");
-        when(minioUtil.statObject(FINAL)).thenReturn(existing);
         when(userInfoService.getUserBriefDtoById(USER_ID)).thenReturn(UserBriefDto.builder().id(USER_ID).build());
 
         String path = service.confirm(USER_ID, TMP);
@@ -72,7 +59,6 @@ class AvatarUploadServiceImplTest {
         ArgumentCaptor<FilePromoteRequest> promoteCaptor = ArgumentCaptor.forClass(FilePromoteRequest.class);
         verify(uploadFeignClient).promote(promoteCaptor.capture());
         assertEquals(USER_ID, promoteCaptor.getValue().userId());
-        assertEquals(UploadPurpose.AVATAR, promoteCaptor.getValue().purpose());
         assertEquals(List.of(TMP), promoteCaptor.getValue().objectNames());
 
         ArgumentCaptor<UpdateUserInfoDto> updateCaptor = ArgumentCaptor.forClass(UpdateUserInfoDto.class);
@@ -81,10 +67,8 @@ class AvatarUploadServiceImplTest {
     }
 
     @Test
-    @DisplayName("confirm：已经是正式 Key 时不再转正")
+    @DisplayName("已是正式 Key：不再转正（重复确认幂等）")
     void confirmAcceptsFinalKeyWithoutPromote() {
-        StatObjectResponse existing = stat(2048L, "image/png");
-        when(minioUtil.statObject(FINAL)).thenReturn(existing);
         when(userInfoService.getUserBriefDtoById(USER_ID)).thenReturn(UserBriefDto.builder().id(USER_ID).build());
 
         assertEquals(FINAL, service.confirm(USER_ID, FINAL));
@@ -92,7 +76,7 @@ class AvatarUploadServiceImplTest {
     }
 
     @Test
-    @DisplayName("confirm：别人的 tmp/ Key 拒绝，不发起转正")
+    @DisplayName("别人的 tmp/ Key 拒绝，不发起转正")
     void confirmRejectsOtherUsersTmpKey() {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.confirm(USER_ID, "tmp/2/a.jpg"));
@@ -101,7 +85,7 @@ class AvatarUploadServiceImplTest {
     }
 
     @Test
-    @DisplayName("confirm：别人的正式 Key 拒绝")
+    @DisplayName("别人的正式 Key 拒绝")
     void confirmRejectsOtherUsersFinalKey() {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.confirm(USER_ID, "2/a.jpg"));
@@ -109,17 +93,7 @@ class AvatarUploadServiceImplTest {
     }
 
     @Test
-    @DisplayName("confirm：转正后对象不存在 → AVATAR_NOT_UPLOADED")
-    void confirmRejectsMissingObject() {
-        when(minioUtil.statObject(FINAL)).thenReturn(null);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, FINAL));
-        assertEquals(UserApiStatus.AVATAR_NOT_UPLOADED, ex.getStatus());
-    }
-
-    @Test
-    @DisplayName("confirm：转正失败（临时对象不存在）映射为 AVATAR_NOT_UPLOADED")
+    @DisplayName("转正失败（临时对象不存在）映射为 AVATAR_NOT_UPLOADED")
     void confirmMapsPromoteFailure() {
         when(uploadFeignClient.promote(any()))
                 .thenReturn(List.of(FilePromoteItem.failure(TMP, 404, "文件不存在或尚未上传完成")));
@@ -127,24 +101,23 @@ class AvatarUploadServiceImplTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.confirm(USER_ID, TMP));
         assertEquals(UserApiStatus.AVATAR_NOT_UPLOADED, ex.getStatus());
-        verify(minioUtil, never()).deleteFile(anyString());
+        verify(userInfoService, never()).updateUser(any());
     }
 
     @Test
-    @DisplayName("confirm：file-service 不可用 → AVATAR_UPLOAD_UNAVAILABLE")
+    @DisplayName("file-service 不可用 → AVATAR_UPLOAD_UNAVAILABLE，不写库")
     void confirmMapsServiceFailure() {
         when(uploadFeignClient.promote(any())).thenThrow(new RuntimeException("timeout"));
 
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.confirm(USER_ID, TMP));
         assertEquals(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE, ex.getStatus());
+        verify(userInfoService, never()).updateUser(any());
     }
 
     @Test
-    @DisplayName("confirm：更新头像并删除被替换的旧头像")
-    void confirmUpdatesAvatarAndRemovesPrevious() {
-        StatObjectResponse existing = stat(2048L, "image/jpeg");
-        when(minioUtil.statObject(FINAL)).thenReturn(existing);
+    @DisplayName("换头像时删除被替换的旧头像")
+    void confirmRemovesPreviousAvatar() {
         when(minioUtil.deleteFile("1/old.jpg")).thenReturn(true);
         when(userInfoService.getUserBriefDtoById(USER_ID))
                 .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("1/old.jpg").build());
@@ -155,41 +128,14 @@ class AvatarUploadServiceImplTest {
     }
 
     @Test
-    @DisplayName("大小超限：删除对象、不写库")
-    void confirmDeletesObjectWhenSizeInvalid() {
-        StatObjectResponse tooLarge = stat(5L * 1024 * 1024, "image/jpeg");
-        when(minioUtil.statObject(FINAL)).thenReturn(tooLarge);
+    @DisplayName("旧头像不属于本人前缀时不删除")
+    void confirmKeepsForeignPreviousAvatar() {
+        when(userInfoService.getUserBriefDtoById(USER_ID))
+                .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("2/other.jpg").build());
 
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, FINAL));
+        service.confirm(USER_ID, FINAL);
 
-        assertEquals(UserApiStatus.AVATAR_SIZE_TOO_LARGE, ex.getStatus());
-        verify(minioUtil).deleteFile(FINAL);
-        verify(userInfoService, never()).updateUser(any());
-    }
-
-    @Test
-    @DisplayName("类型不在白名单：删除对象")
-    void confirmDeletesObjectWhenTypeInvalid() {
-        StatObjectResponse wrongType = stat(1024L, "image/svg+xml");
-        when(minioUtil.statObject(FINAL)).thenReturn(wrongType);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, FINAL));
-
-        assertEquals(UserApiStatus.AVATAR_FORMAT_ERROR, ex.getStatus());
-        verify(minioUtil).deleteFile(FINAL);
-    }
-
-    @Test
-    @DisplayName("开关关闭时拒绝")
-    void confirmRejectsWhenDisabled() {
-        properties.setEnabled(false);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, TMP));
-        assertEquals(UserApiStatus.AVATAR_UPLOAD_DISABLED, ex.getStatus());
-        verifyNoInteractions(uploadFeignClient);
+        verify(minioUtil, never()).deleteFile(anyString());
     }
 
     @Test
@@ -198,5 +144,13 @@ class AvatarUploadServiceImplTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> service.confirm(USER_ID, "tmp/1/../2/a.jpg"));
         assertEquals(UserApiStatus.INVALID_PARAM, ex.getStatus());
+    }
+
+    @Test
+    @DisplayName("未登录被拒")
+    void confirmRejectsAnonymous() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirm(null, TMP));
+        assertEquals(UserApiStatus.UNAUTHORIZED, ex.getStatus());
     }
 }

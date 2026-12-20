@@ -1,6 +1,5 @@
 package com.weave.file.policy;
 
-import com.weave.model.model.dto.file.UploadPurpose;
 import com.weave.file.config.DirectUploadProperties;
 import com.weave.file.config.AvatarUploadProperties;
 import com.weave.file.exception.BusinessException;
@@ -34,17 +33,17 @@ class UploadPolicyTest {
         return properties;
     }
 
+    private static final String OBJECT_ID = "0123456789abcdef0123456789abcdef";
+
     @Test
     @DisplayName("Key 形状：正式 {userId}/{uuid}.{ext}，临时只多一层 tmp/")
     void draftKeyShape() {
-        DraftUploadPolicy policy = new DraftUploadPolicy(draftProperties());
+        String finalKey = ObjectKeys.finalKey(1001L, OBJECT_ID, "png");
 
-        String objectName = policy.buildObjectName(1001L, "image/png");
-
-        assertTrue(objectName.matches("1001/[0-9a-f]{32}\\.png"), objectName);
-        assertTrue(policy.isOwnedBy(objectName, 1001L));
-        assertFalse(policy.isOwnedBy(objectName, 1002L));
-        assertFalse(policy.isTmpKey(objectName));
+        assertEquals("1001/" + OBJECT_ID + ".png", finalKey);
+        assertTrue(ObjectKeys.isOwnedBy(finalKey, 1001L));
+        assertFalse(ObjectKeys.isOwnedBy(finalKey, 1002L));
+        assertFalse(ObjectKeys.isTmp(finalKey));
     }
 
     @Test
@@ -52,11 +51,11 @@ class UploadPolicyTest {
     void draftExtensionMapping() {
         DraftUploadPolicy policy = new DraftUploadPolicy(draftProperties());
 
-        assertTrue(policy.buildObjectName(1L, "image/webp").endsWith(".webp"));
+        assertTrue(policy.buildTmpObjectName(1L, "image/webp").endsWith(".webp"));
 
         DirectUploadProperties withGif = draftProperties();
         withGif.setAllowedImageTypes(Set.of("image/jpeg", "image/gif"));
-        assertTrue(new DraftUploadPolicy(withGif).buildObjectName(1L, "image/gif").endsWith(".gif"));
+        assertTrue(new DraftUploadPolicy(withGif).buildTmpObjectName(1L, "image/gif").endsWith(".gif"));
     }
 
     @Test
@@ -99,13 +98,11 @@ class UploadPolicyTest {
     @Test
     @DisplayName("头像 Key 形状与草稿一致：{userId}/{uuid}.{ext}")
     void avatarKeyShape() {
-        AvatarUploadPolicy policy = new AvatarUploadPolicy(new AvatarUploadProperties());
+        String finalKey = ObjectKeys.finalKey(7L, OBJECT_ID, "jpg");
 
-        String objectName = policy.buildObjectName(7L, "image/jpeg");
-
-        assertTrue(objectName.matches("7/[0-9a-f]{32}\\.jpg"), objectName);
-        assertTrue(policy.isOwnedBy(objectName, 7L));
-        assertFalse(policy.isOwnedBy(objectName, 8L));
+        assertEquals("7/" + OBJECT_ID + ".jpg", finalKey);
+        assertTrue(ObjectKeys.isOwnedBy(finalKey, 7L));
+        assertFalse(ObjectKeys.isOwnedBy(finalKey, 8L));
     }
 
     @Test
@@ -134,15 +131,15 @@ class UploadPolicyTest {
         String tmp = policy.buildTmpObjectName(1001L, "image/png");
 
         assertTrue(tmp.matches("tmp/1001/[0-9a-f]{32}\\.png"), tmp);
-        assertTrue(policy.isTmpKey(tmp));
-        assertTrue(policy.isTmpOwnedBy(tmp, 1001L));
-        assertFalse(policy.isTmpOwnedBy(tmp, 1002L));
+        assertTrue(ObjectKeys.isTmp(tmp));
+        assertTrue(ObjectKeys.isTmpOwnedBy(tmp, 1001L));
+        assertFalse(ObjectKeys.isTmpOwnedBy(tmp, 1002L));
 
-        String finalName = policy.toFinalObjectName(tmp);
+        String finalName = ObjectKeys.toFinal(tmp);
         assertEquals(tmp.substring("tmp/".length()), finalName);
         assertTrue(finalName.matches("1001/[0-9a-f]{32}\\.png"), finalName);
         // 映射是确定性的：同一个临时 Key 永远得到同一个正式 Key
-        assertEquals(finalName, policy.toFinalObjectName(tmp));
+        assertEquals(finalName, ObjectKeys.toFinal(tmp));
     }
 
     @Test
@@ -153,8 +150,8 @@ class UploadPolicyTest {
         String tmp = policy.buildTmpObjectName(7L, "image/jpeg");
 
         assertTrue(tmp.matches("tmp/7/[0-9a-f]{32}\\.jpg"), tmp);
-        assertTrue(policy.isTmpOwnedBy(tmp, 7L));
-        assertFalse(policy.isTmpOwnedBy(tmp, 8L));
-        assertTrue(policy.toFinalObjectName(tmp).matches("7/[0-9a-f]{32}\\.jpg"));
+        assertTrue(ObjectKeys.isTmpOwnedBy(tmp, 7L));
+        assertFalse(ObjectKeys.isTmpOwnedBy(tmp, 8L));
+        assertTrue(ObjectKeys.toFinal(tmp).matches("7/[0-9a-f]{32}\\.jpg"));
     }
 }

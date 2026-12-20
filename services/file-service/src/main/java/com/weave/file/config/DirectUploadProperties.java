@@ -11,9 +11,9 @@ import java.util.Set;
 /**
  * 草稿资源直传的**签发侧**配置。
  * <p>
- * 对应前缀：{@code weave.file.direct-upload}。内容服务也绑定同一前缀，但只使用验收侧字段
- * （大小上限、允许类型、retention）：签发上限与验收上限各配一份是为了避免
- * 保存草稿时依赖一次跨服务调用，改配置必须两边同步。
+ * 对应前缀：{@code weave.file.direct-upload}，只属于签发侧。
+ * 内容服务的验收配置在 {@code weave.file.accept}（另一份，必须 ≤ 这里的上限）：
+ * 各配一份是为了让保存草稿时不依赖跨服务调用，改配置必须两边同步。
  */
 @Data
 @Component

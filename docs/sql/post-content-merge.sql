@@ -4,7 +4,7 @@
 --
 -- 目标：草稿不再是独立实体/表，而是统一 Post 聚合的 DRAFT 状态。
 --   - post 一张内容表：补审核字段与发布时间；
---   - post_resource 吸收草稿资源的元数据；
+--   - post_resource 直接复用（只放宽路径长度）；
 --   - draft / draft_resource 废弃（项目没有存量数据，直接删除）。
 --
 -- 对象存储 Key 由上传链路统一为 {userId}/{uuid}.{ext}，不再有 res/、avatar/ 前缀。
@@ -20,11 +20,9 @@ ALTER TABLE post
     ADD COLUMN published_time DATETIME NULL COMMENT '审核通过、变为 PUBLIC 的时间' AFTER reviewer_id,
     ADD KEY idx_post_status_published (status, published_time);
 
--- 资源表：放宽路径长度，吸收草稿资源的元数据
+-- 资源表：放宽路径长度（不再存文件大小/类型，验收交给签发侧）
 ALTER TABLE post_resource
-    MODIFY COLUMN resource_path VARCHAR(255) NULL,
-    ADD COLUMN file_size BIGINT NULL COMMENT '文件大小（字节）' AFTER resource_path,
-    ADD COLUMN content_type VARCHAR(100) NULL COMMENT '文件 MIME 类型' AFTER file_size;
+    MODIFY COLUMN resource_path VARCHAR(255) NULL;
 
 -- 草稿表已并入 post/post_resource，没有存量数据需要迁移
 DROP TABLE IF EXISTS draft_resource;

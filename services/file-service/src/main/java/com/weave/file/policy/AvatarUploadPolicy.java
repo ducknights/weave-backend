@@ -1,6 +1,5 @@
 package com.weave.file.policy;
 
-import com.weave.model.model.dto.file.UploadPurpose;
 import com.weave.file.config.AvatarUploadProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -31,12 +30,6 @@ public class AvatarUploadPolicy extends AbstractUploadPolicy {
     );
 
     private final AvatarUploadProperties properties;
-
-    @Override
-    public UploadPurpose purpose() {
-        return UploadPurpose.AVATAR;
-    }
-
     @Override
     public boolean enabled() {
         return properties.isEnabled();
@@ -45,6 +38,11 @@ public class AvatarUploadPolicy extends AbstractUploadPolicy {
     @Override
     public boolean supportsMultipart() {
         return false;
+    }
+
+    @Override
+    public int maxFilesPerBatch() {
+        return 1;
     }
 
     @Override

@@ -1,6 +1,5 @@
 package com.weave.file.policy;
 
-import com.weave.model.model.dto.file.UploadPurpose;
 import com.weave.file.config.DirectUploadProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -37,12 +36,6 @@ public class DraftUploadPolicy extends AbstractUploadPolicy {
     );
 
     private final DirectUploadProperties properties;
-
-    @Override
-    public UploadPurpose purpose() {
-        return UploadPurpose.DRAFT;
-    }
-
     @Override
     public boolean enabled() {
         return properties.isEnabled();
@@ -51,6 +44,11 @@ public class DraftUploadPolicy extends AbstractUploadPolicy {
     @Override
     public boolean supportsMultipart() {
         return true;
+    }
+
+    @Override
+    public int maxFilesPerBatch() {
+        return Math.max(1, properties.getMaxFilesPerBatch());
     }
 
     @Override

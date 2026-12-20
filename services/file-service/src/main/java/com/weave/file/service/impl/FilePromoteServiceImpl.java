@@ -2,13 +2,11 @@ package com.weave.file.service.impl;
 
 import com.weave.file.exception.BusinessException;
 import com.weave.file.model.enums.UploadApiStatus;
-import com.weave.file.policy.UploadPolicy;
-import com.weave.file.policy.UploadPolicyRegistry;
+import com.weave.file.policy.ObjectKeys;
 import com.weave.file.service.FilePromoteService;
 import com.weave.minio.util.MinioUtil;
 import com.weave.model.model.dto.file.FilePromoteItem;
 import com.weave.model.model.dto.file.FilePromoteRequest;
-import com.weave.model.model.dto.file.UploadPurpose;
 import io.minio.StatObjectResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,17 +17,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 转正实现：{@code tmp/{正式Key}} → {@code {正式Key}}。
+ * 转正实现：{@code tmp/{userId}/{uuid}.{ext}} → {@code {userId}/{uuid}.{ext}}。
  * <p>
  * 关键约定：
  * <ul>
- *   <li><b>映射是确定性的</b>：正式 Key 就是临时 Key 去掉 {@code tmp/}，因此重复转正得到同一个 Key；</li>
- *   <li><b>幂等</b>：正式对象已存在即视为成功（上次转正成功但响应丢失 / 保存草稿失败后重试）；</li>
+ *   <li><b>映射是确定性的</b>：正式 Key 就是临时 Key 去掉 {@code tmp/}，重复转正得到同一个 Key；</li>
+ *   <li><b>幂等</b>：正式对象已存在即视为成功（上次转正成功但响应丢失 / 保存失败后重试）；</li>
  *   <li><b>先 copy 后删</b>：复制成功才删临时对象；删失败不影响正确性，交给桶生命周期兜底；</li>
- *   <li><b>不碰字节</b>：copy 是对象存储的服务端操作，大视频也不会占用应用内存与带宽。</li>
+ *   <li><b>不碰字节</b>：copy 是对象存储的服务端操作，大视频也不占应用内存与带宽。</li>
  * </ul>
- * 这里是"孤儿"责任的分界线：转正前的对象停在 {@code tmp/} 由生命周期清理；
- * 转正后的对象由业务服务的引用记录兜底（内容服务/用户服务各自负责）。
+ * 孤儿责任分界：转正前停在 {@code tmp/} 的对象由生命周期清理；
+ * 转正后的对象由业务服务的引用记录兜底。
  */
 @Slf4j
 @Service
@@ -37,7 +35,6 @@ import java.util.List;
 public class FilePromoteServiceImpl implements FilePromoteService {
 
     private final MinioUtil minioUtil;
-    private final UploadPolicyRegistry policyRegistry;
 
     @Override
     public List<FilePromoteItem> promote(FilePromoteRequest request) {
@@ -47,33 +44,24 @@ public class FilePromoteServiceImpl implements FilePromoteService {
         if (CollectionUtils.isEmpty(request.objectNames())) {
             return List.of();
         }
-        Long userId = request.userId();
-        UploadPurpose purpose = request.purpose();
         List<FilePromoteItem> results = new ArrayList<>(request.objectNames().size());
         for (String tmpObjectName : request.objectNames()) {
-            results.add(promoteOne(userId, purpose, tmpObjectName));
+            results.add(promoteOne(request.userId(), tmpObjectName));
         }
         return results;
     }
 
-    private FilePromoteItem promoteOne(Long userId, UploadPurpose purpose, String tmpObjectName) {
+    private FilePromoteItem promoteOne(Long userId, String tmpObjectName) {
         if (tmpObjectName == null || tmpObjectName.isBlank() || tmpObjectName.contains("..")) {
             return failure(tmpObjectName, UploadApiStatus.FILE_PATH_INVALID);
         }
-        UploadPolicy policy;
-        String finalObjectName;
-        try {
-            policy = policyRegistry.get(purpose);
-            if (!policy.isTmpKey(tmpObjectName)) {
-                return failure(tmpObjectName, UploadApiStatus.FILE_PATH_INVALID);
-            }
-            if (!policy.isTmpOwnedBy(tmpObjectName, userId)) {
-                return failure(tmpObjectName, UploadApiStatus.FILE_ACCESS_DENIED);
-            }
-            finalObjectName = policy.toFinalObjectName(tmpObjectName);
-        } catch (BusinessException e) {
-            return FilePromoteItem.failure(tmpObjectName, e.getStatus().getCode(), e.getStatus().getMsg());
+        if (!ObjectKeys.isTmp(tmpObjectName)) {
+            return failure(tmpObjectName, UploadApiStatus.FILE_PATH_INVALID);
         }
+        if (!ObjectKeys.isTmpOwnedBy(tmpObjectName, userId)) {
+            return failure(tmpObjectName, UploadApiStatus.FILE_ACCESS_DENIED);
+        }
+        String finalObjectName = ObjectKeys.toFinal(tmpObjectName);
 
         try {
             // 1) 已经转正过：直接成功（幂等），顺手清掉可能残留的临时对象

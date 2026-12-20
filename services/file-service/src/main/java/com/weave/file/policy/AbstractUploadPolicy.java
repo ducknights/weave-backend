@@ -2,7 +2,6 @@ package com.weave.file.policy;
 
 import com.weave.file.exception.BusinessException;
 import com.weave.file.model.enums.UploadApiStatus;
-import org.springframework.util.StringUtils;
 
 import java.util.Locale;
 import java.util.Map;
@@ -10,17 +9,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 上传策略的公共骨架：Key 生成、MIME 归一化、扩展名映射、归属判定。
- * <p>
- * Key 布局只有一种：正式 {@code {userId}/{uuid}.{ext}}、临时 {@code tmp/{userId}/{uuid}.{ext}}。
- * 用途不进入 Key —— 同一张桶里靠 userId 分段即可，转正就是去掉 {@code tmp/} 这一层。
+ * 上传策略的公共骨架：MIME 归一化、扩展名映射、类型/大小校验、临时 Key 生成。
  */
 public abstract class AbstractUploadPolicy implements UploadPolicy {
-
-    /**
-     * 临时对象前缀；转正时只去掉这一层
-     */
-    protected static final String TMP_PREFIX = "tmp/";
 
     /**
      * 允许的类型 → 对象 Key 扩展名。既是白名单也是扩展名来源，
@@ -67,39 +58,8 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
     }
 
     @Override
-    public String buildObjectName(Long userId, String contentType) {
-        return userId + "/" + newObjectId() + "." + extensionOf(contentType);
-    }
-
-    @Override
     public String buildTmpObjectName(Long userId, String contentType) {
-        return TMP_PREFIX + buildObjectName(userId, contentType);
-    }
-
-    @Override
-    public boolean isTmpKey(String objectName) {
-        return objectName != null && objectName.startsWith(TMP_PREFIX);
-    }
-
-    @Override
-    public boolean isTmpOwnedBy(String objectName, Long userId) {
-        return objectName != null && userId != null
-                && objectName.startsWith(TMP_PREFIX + userId + "/");
-    }
-
-    @Override
-    public String toFinalObjectName(String tmpObjectName) {
-        if (!isTmpKey(tmpObjectName)) {
-            throw new BusinessException(UploadApiStatus.FILE_PATH_INVALID);
-        }
-        return tmpObjectName.substring(TMP_PREFIX.length());
-    }
-
-    @Override
-    public boolean isOwnedBy(String objectName, Long userId) {
-        return objectName != null && userId != null
-                && !isTmpKey(objectName)
-                && objectName.startsWith(userId + "/");
+        return ObjectKeys.tmp(userId, newObjectId(), extensionOf(contentType));
     }
 
     /**
