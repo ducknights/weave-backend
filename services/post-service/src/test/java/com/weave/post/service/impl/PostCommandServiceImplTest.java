@@ -1,21 +1,18 @@
 package com.weave.post.service.impl;
 
 import com.weave.model.constant.PostOperation;
-import com.weave.model.model.dto.PostSyncMessageDto;
 import com.weave.model.util.CacheKeyUtil;
 import com.weave.post.exception.BusinessException;
 import com.weave.post.mapper.PostMapper;
-import com.weave.post.mapper.PostResourceMapper;
 import com.weave.post.model.dto.PostDto;
 import com.weave.post.model.entity.Post;
-import com.weave.post.model.entity.PostResource;
 import com.weave.post.model.enums.PostApiStatus;
 import com.weave.post.model.enums.PostStateEvent;
 import com.weave.post.model.enums.PostStatus;
+import com.weave.post.service.PostChangePublisher;
 import com.weave.post.service.PostStateMachineService;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.constant.CacheKey;
-import com.weave.redis.bloom.BloomService;
 import com.weave.model.constant.NotificationType;
 import com.weave.model.model.dto.NotificationMessageDto;
 import com.weave.redis.util.RedisUtil;
@@ -27,8 +24,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
-import org.redisson.api.RLock;
-import org.redisson.api.RedissonClient;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
@@ -46,8 +41,6 @@ class PostCommandServiceImplTest {
     @Mock
     private PostMapper postMapper;
     @Mock
-    private PostResourceMapper postResourceMapper;
-    @Mock
     private StringRedisTemplate redisTemplate;
     @Mock
     private ZSetOperations<String, String> zSetOps;
@@ -58,11 +51,7 @@ class PostCommandServiceImplTest {
     @Mock
     private PostStateMachineService stateMachineService;
     @Mock
-    private BloomService bloomService;
-    @Mock
-    private RedissonClient redissonClient;
-    @Mock
-    private RLock claimLock;
+    private PostChangePublisher publisher;
 
     @InjectMocks
     private PostCommandServiceImpl postCommandService;
@@ -113,7 +102,7 @@ class PostCommandServiceImplTest {
             assertEquals("新内容", existing.getContent());
             // 验证
             verify(postMapper).updateById(existing);
-            verify(mqUtil).sendToES(argThat(msg -> msg instanceof PostSyncMessageDto sync && PostOperation.UPDATE.equals(sync.getOperation())));
+            verify(publisher).syncSearchAfterCommit(eq(PostOperation.UPDATE), any(Post.class));
         }
 
         @Test
@@ -156,7 +145,7 @@ class PostCommandServiceImplTest {
             verify(stateMachineService).sendEvent(eq(existing), eq(PostStateEvent.DELETE));
             assertEquals(PostStatus.DELETED, existing.getStatus());
             verify(postMapper).updateById(existing);
-            verify(mqUtil).sendToES(argThat(msg -> msg instanceof PostSyncMessageDto sync && PostOperation.DELETE.equals(sync.getOperation())));
+            verify(publisher).syncSearchAfterCommit(eq(PostOperation.DELETE), any(Post.class));
         }
 
         @Test
@@ -180,7 +169,7 @@ class PostCommandServiceImplTest {
 
             verify(stateMachineService).sendEvent(eq(existing), eq(PostStateEvent.HIDE));
             assertEquals(PostStatus.HIDDEN, existing.getStatus());
-            verify(mqUtil).sendToES(argThat(msg -> msg instanceof PostSyncMessageDto sync && PostOperation.HIDE.equals(sync.getOperation())));
+            verify(publisher).syncSearchAfterCommit(eq(PostOperation.HIDE), any(Post.class));
         }
 
         @Test
@@ -194,7 +183,7 @@ class PostCommandServiceImplTest {
 
             verify(stateMachineService).sendEvent(eq(existing), eq(PostStateEvent.RESTORE));
             assertEquals(PostStatus.PUBLIC, existing.getStatus());
-            verify(mqUtil).sendToES(argThat(msg -> msg instanceof PostSyncMessageDto sync && PostOperation.RESTORE.equals(sync.getOperation())));
+            verify(publisher).syncSearchAfterCommit(eq(PostOperation.RESTORE), any(Post.class));
         }
     }
 

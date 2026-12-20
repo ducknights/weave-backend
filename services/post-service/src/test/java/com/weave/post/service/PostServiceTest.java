@@ -78,7 +78,7 @@ public class PostServiceTest {
     @Test
     public void createPost() {
         // 草稿与发布已合并为同一个 Post 聚合（同一张 post 表、同一个 postId、同一个状态机），
-        // 审核通过只做同一行 PENDING→PUBLIC，不再插新帖子；草稿生命周期由 PostDraftLifecycleTest 覆盖。
+        // 审核通过只做同一行 PENDING→PUBLIC，不再插新帖子；草稿生命周期由 DraftCommandServiceImplTest 覆盖。
     }
 
     static List<Long> ids = new ArrayList<>();

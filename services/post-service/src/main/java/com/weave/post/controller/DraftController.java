@@ -5,8 +5,7 @@ import com.weave.post.model.dto.DraftDto;
 import com.weave.post.model.dto.ReviewDto;
 import com.weave.post.model.enums.DraftApiStatus;
 import com.weave.post.model.vo.DraftVo;
-import com.weave.post.service.DraftResourceService;
-import com.weave.post.service.PostCommandService;
+import com.weave.post.service.DraftCommandService;
 import com.weave.post.service.PostQueryService;
 import com.weave.security.util.SecurityUtils;
 import jakarta.validation.Valid;
@@ -19,13 +18,11 @@ import org.springframework.web.bind.annotation.*;
 /**
  * 草稿与审核流程的对外 HTTP 门面（/api/draft/**）。
  * <p>
- * 领域模型合并后不再有独立的 DraftService：草稿就是统一 Post 聚合的 DRAFT 状态，
- * 写操作委托 {@link PostCommandService}，读操作委托 {@link PostQueryService}。
+ * 写操作委托 {@link DraftCommandService}，读操作委托 {@link PostQueryService}。
+ * 保存/更新时先 {@code resolve} 把 {@code tmp/} 对象转正（事务外），再进本地事务落库——
+ * 这两步必须分开调用，转正不能落在数据库事务里。
  * <p>
- * 直传签发已下放到 file-service（{@code /api/file/**}），本服务不再提供
- * {@code /api/draft/file/**}；保存/更新草稿时先由 {@link DraftResourceService} 把
- * {@code tmp/} 对象转正并校验（事务外），再在本地事务里落库。
- * 路径、请求/响应字段保持不变，返回值里的 draftId 就是统一内容 ID。
+ * 直传签发已下放到 file-service（{@code /api/file/**}），本服务不提供上传接口。
  */
 @Log4j2
 @RestController
@@ -33,9 +30,8 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class DraftController {
 
-    private final PostCommandService postCommandService;
+    private final DraftCommandService draftCommandService;
     private final PostQueryService postQueryService;
-    private final DraftResourceService draftResourceService;
 
     /**
      * 保存草稿
@@ -45,10 +41,10 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Long>> saveDraft(@Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        // 1) 事务外：把 tmp/ 对象转正为正式 Key（类型/大小由签发侧保证，这里不再重复校验）
-        draftDto.setResPath(draftResourceService.resolve(userId, draftDto.getResPath()));
+        // 1) 事务外：tmp/ 对象转正为正式 Key（类型/大小由签发侧保证）
+        draftDto.setResPath(draftCommandService.resolve(userId, draftDto.getResPath()));
         // 2) 本地事务：写 post / post_resource
-        Long draftId = postCommandService.saveDraft(userId, draftDto);
+        Long draftId = draftCommandService.saveDraft(userId, draftDto);
         return ResponseEntity.ok(DraftApiStatus.SAVE_DRAFT_SUCCESS.response(draftId));
     }
 
@@ -60,8 +56,8 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Void>> updateDraft(@PathVariable Long id, @Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        draftDto.setResPath(draftResourceService.resolve(userId, draftDto.getResPath()));
-        postCommandService.updateDraft(id, userId, draftDto);
+        draftDto.setResPath(draftCommandService.resolve(userId, draftDto.getResPath()));
+        draftCommandService.updateDraft(id, userId, draftDto);
         return ResponseEntity.ok(DraftApiStatus.UPDATE_SUCCESS.response());
     }
 
@@ -73,7 +69,7 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Void>> deleteDraft(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postCommandService.deleteDraft(id, userId);
+        draftCommandService.deleteDraft(id, userId);
         return ResponseEntity.ok(DraftApiStatus.DELETE_SUCCESS.response());
     }
 
@@ -85,7 +81,7 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Void>> submitForReview(@PathVariable Long id) {
         Long userId = SecurityUtils.getCurrentUserId();
-        postCommandService.submitForReview(id, userId);
+        draftCommandService.submitForReview(id, userId);
         return ResponseEntity.ok(DraftApiStatus.SUBMIT_SUCCESS.response());
     }
 
@@ -98,7 +94,7 @@ public class DraftController {
     public ResponseEntity<ApiResult<Void>> approve(@PathVariable Long id, @RequestBody(required = false) ReviewDto reviewDto) {
         Long reviewerId = SecurityUtils.getCurrentUserId();
         String remark = reviewDto == null ? null : reviewDto.getRemark();
-        postCommandService.approve(id, reviewerId, remark);
+        draftCommandService.approve(id, reviewerId, remark);
         return ResponseEntity.ok(DraftApiStatus.APPROVE_SUCCESS.response());
     }
 
@@ -111,7 +107,7 @@ public class DraftController {
     public ResponseEntity<ApiResult<Void>> reject(@PathVariable Long id, @RequestBody(required = false) ReviewDto reviewDto) {
         Long reviewerId = SecurityUtils.getCurrentUserId();
         String remark = reviewDto == null ? null : reviewDto.getRemark();
-        postCommandService.reject(id, reviewerId, remark);
+        draftCommandService.reject(id, reviewerId, remark);
         return ResponseEntity.ok(DraftApiStatus.REJECT_SUCCESS.response());
     }
 
