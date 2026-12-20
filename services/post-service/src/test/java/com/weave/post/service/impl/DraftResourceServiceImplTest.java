@@ -47,8 +47,8 @@ import static org.mockito.Mockito.when;
 class DraftResourceServiceImplTest {
 
     private static final Long USER_ID = 7L;
-    private static final String TMP = "tmp/res/7/202612/a.jpg";
-    private static final String FINAL = "res/7/202612/a.jpg";
+    private static final String TMP = "tmp/7/a.jpg";
+    private static final String FINAL = "7/a.jpg";
 
     @Mock
     private MinioUtil minioUtil;
@@ -109,7 +109,7 @@ class DraftResourceServiceImplTest {
     @Test
     @DisplayName("混合输入：tmp 与正式 Key 都保留原有顺序")
     void resolveKeepsOrderForMixedInput() {
-        String final2 = "res/7/202612/b.png";
+        String final2 = "7/b.png";
         when(uploadFeignClient.promote(any())).thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
         StatObjectResponse first = stat("image/jpeg", 1L);
         StatObjectResponse second = stat("image/png", 2L);
@@ -125,7 +125,7 @@ class DraftResourceServiceImplTest {
     @DisplayName("别人的 tmp/ Key 直接拒绝，不发起转正")
     void resolveRejectsOtherUsersTmpKey() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.resolve(USER_ID, List.of("tmp/res/8/202612/a.jpg")));
+                () -> service.resolve(USER_ID, List.of("tmp/8/a.jpg")));
 
         assertEquals(DraftApiStatus.FILE_ACCESS_DENIED, ex.getStatus());
         verifyNoInteractions(uploadFeignClient);
@@ -185,20 +185,20 @@ class DraftResourceServiceImplTest {
     void markReferencedOnlyKnownKeys() {
         Map<String, FileObjectInfo> infos = Map.of(FINAL, new FileObjectInfo(FINAL, 1L, "image/jpeg"));
 
-        service.markReferenced(USER_ID, List.of(FINAL, "res/7/202612/unknown.jpg"), infos);
+        service.markReferenced(USER_ID, List.of(FINAL, "7/unknown.jpg"), infos);
 
         verify(objectRecordMapper).markReferenced(FINAL, USER_ID);
-        verify(objectRecordMapper, never()).markReferenced(eq("res/7/202612/unknown.jpg"), anyLong());
+        verify(objectRecordMapper, never()).markReferenced(eq("7/unknown.jpg"), anyLong());
     }
 
     @Test
     @DisplayName("markUnreferenced 忽略非受管 Key 与别人的 Key")
     void markUnreferencedSkipsForeignKeys() {
-        service.markUnreferenced(USER_ID, List.of("/etc/passwd", "res/8/202612/a.jpg", FINAL));
+        service.markUnreferenced(USER_ID, List.of("/etc/passwd", "8/a.jpg", FINAL));
 
         verify(objectRecordMapper).markUnreferenced(FINAL, USER_ID);
         verify(objectRecordMapper, never()).markUnreferenced(eq("/etc/passwd"), anyLong());
-        verify(objectRecordMapper, never()).markUnreferenced(eq("res/8/202612/a.jpg"), anyLong());
+        verify(objectRecordMapper, never()).markUnreferenced(eq("8/a.jpg"), anyLong());
     }
 
     @Test

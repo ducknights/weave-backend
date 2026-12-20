@@ -13,7 +13,7 @@ import java.util.List;
  * 调用 file-service 的内部接口。
  * <p>
  * 头像的签发已经由前端直连 file-service（{@code /api/file/presign}）；
- * 这里只剩确认时的**转正**：{@code tmp/avatar/**} → {@code avatar/**}。
+ * 这里只剩确认时的**转正**：{@code tmp/{userId}/**} → {@code {userId}/**}。
  * stat 复核、写 user_info.avatar、删旧头像仍在本服务本地完成。
  */
 @FeignClient(name = "file-service",

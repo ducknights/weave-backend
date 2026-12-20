@@ -24,10 +24,10 @@ import java.util.Locale;
 /**
  * 头像直传确认实现。
  * <p>
- * 链路：前端 → {@code POST /api/file/presign}（purpose=AVATAR，返回 {@code tmp/avatar/...}）
+ * 链路：前端 → {@code POST /api/file/presign}（purpose=AVATAR，返回 {@code tmp/{userId}/...}）
  * → 直传对象存储 → {@code POST /api/user/avatar/confirm}（本实现）：
  * <ol>
- *   <li>把 {@code tmp/} Key 交给 file-service 转正为 {@code avatar/{userId}/...}（幂等）；</li>
+ *   <li>把 {@code tmp/} Key 交给 file-service 转正为 {@code {userId}/...}（幂等）；</li>
  *   <li>stat 复核大小与类型，不合规直接删除；</li>
  *   <li>写入 {@code user_info.avatar} 并删除被替换掉的旧头像。</li>
  * </ol>
@@ -140,23 +140,16 @@ public class AvatarUploadServiceImpl implements AvatarUploadService {
     }
 
     private boolean isTmpKey(String objectName) {
-        return objectName.startsWith(TMP_PREFIX + prefix());
+        return objectName.startsWith(TMP_PREFIX);
     }
 
     private boolean isTmpOwnedBy(String objectName, Long userId) {
-        return objectName.startsWith(TMP_PREFIX + prefix() + userId + "/");
+        return objectName.startsWith(TMP_PREFIX + userId + "/");
     }
 
     private boolean isOwnedBy(String objectName, Long userId) {
-        return objectName.startsWith(prefix() + userId + "/");
-    }
-
-    private String prefix() {
-        String prefix = properties.getKeyPrefix();
-        if (!StringUtils.hasText(prefix)) {
-            return "avatar/";
-        }
-        return prefix.endsWith("/") ? prefix : prefix + "/";
+        return !isTmpKey(objectName)
+                && objectName.startsWith(userId + "/");
     }
 
     private String normalizeContentType(String contentType) {
@@ -184,7 +177,7 @@ public class AvatarUploadServiceImpl implements AvatarUploadService {
     /**
      * 删除被替换掉的旧头像，避免换头像累积孤儿对象。
      * <p>
-     * 只删本用户前缀下的对象；历史头像（根路径 UUID）与默认头像不动。
+     * 只删本用户前缀下的对象。
      */
     private void deletePreviousAvatar(String previous, String current, Long userId) {
         if (!StringUtils.hasText(previous) || previous.equals(current) || !isOwnedBy(previous, userId)) {

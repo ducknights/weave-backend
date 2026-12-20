@@ -55,16 +55,12 @@ weave:
       max-parts-per-batch: 9
       # 单文件最大分片数；超过时自动增大分片
       max-parts: 1000
-      # 直传对象 Key 前缀：res/{userId}/{yyyyMM}/{uuid}.{ext}
-      key-prefix: res/
       allowed-image-types: image/jpeg,image/png
       allowed-video-types: video/mp4
     avatar-upload:
       enabled: true
       presign-expiry: 5m
       max-size: 2MB
-      # 头像对象 Key：avatar/{userId}/{uuid}.{ext}
-      key-prefix: avatar/
       allowed-types: image/jpeg,image/png,image/webp,image/gif
     upload-quota:
       enabled: true

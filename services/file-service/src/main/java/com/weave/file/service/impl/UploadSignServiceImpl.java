@@ -35,7 +35,8 @@ import java.util.Map;
  * <p>
  * 职责边界（薄服务）：只算 Key、只做签发、只管分片会话，**不碰对象内容、不写数据库**。
  * <p>
- * 签发一律落在 {@code tmp/} 前缀下：{@code tmp/res/**}（草稿）、{@code tmp/avatar/**}（头像）。
+ * 签发一律落在 {@code tmp/} 前缀下：{@code tmp/{userId}/{uuid}.{ext}}，
+ * 不区分业务用途（草稿与头像共用同一布局，用途只决定允许的类型与大小）。
  * 正式 Key 只由业务服务确认时的"转正"产生，未转正的对象交给桶生命周期清理，
  * 因此签发阶段不需要任何登记表，file-service 也保持无状态。
  */
@@ -137,7 +138,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     @Override
     public List<MultipartPartItem> signParts(MultipartPartsRequest request) {
         Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = tmpPolicy(request.objectName());
+        UploadPolicy policy = tmpPolicy();
         requireOwnership(policy, request.objectName(), userId);
         if (request.partNumbers() == null || request.partNumbers().isEmpty()) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
@@ -163,7 +164,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     @Override
     public String completeMultipart(MultipartCompleteRequest request) {
         Long userId = requireUser(request == null ? null : request.userId());
-        UploadPolicy policy = tmpPolicy(request.objectName());
+        UploadPolicy policy = tmpPolicy();
         requireOwnership(policy, request.objectName(), userId);
         if (CollectionUtils.isEmpty(request.parts())) {
             throw new BusinessException(UploadApiStatus.INVALID_PARAM);
@@ -187,7 +188,7 @@ public class UploadSignServiceImpl implements UploadSignService {
     @Override
     public void abortMultipart(MultipartAbortRequest request) {
         Long userId = requireUser(request == null ? null : request.userId());
-        requireOwnership(tmpPolicy(request.objectName()), request.objectName(), userId);
+        requireOwnership(tmpPolicy(), request.objectName(), userId);
         try {
             minioUtil.abortMultipartUpload(request.objectName(), request.uploadId());
         } catch (RuntimeException e) {
@@ -197,10 +198,13 @@ public class UploadSignServiceImpl implements UploadSignService {
     }
 
     /**
-     * 分片会话只作用于 {@code tmp/} 下的临时对象；用途由 Key 前缀决定，不信任客户端声明
+     * 分片会话只作用于 {@code tmp/} 下的临时对象。
+     * <p>
+     * 只有草稿资源支持分片（头像体积小、固定单次 PUT），所以这里用草稿策略；
+     * Key 本身不再携带用途前缀，用途只由调用方在 {@code /multipart/init} 时声明。
      */
-    private UploadPolicy tmpPolicy(String objectName) {
-        UploadPolicy policy = policyRegistry.forTmpKey(objectName);
+    private UploadPolicy tmpPolicy() {
+        UploadPolicy policy = policyRegistry.get(UploadPurpose.DRAFT);
         requireEnabled(policy);
         return policy;
     }

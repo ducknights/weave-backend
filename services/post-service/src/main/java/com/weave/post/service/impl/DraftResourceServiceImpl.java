@@ -78,7 +78,7 @@ public class DraftResourceServiceImpl implements DraftResourceService {
                     throw new BusinessException(DraftApiStatus.FILE_ACCESS_DENIED);
                 }
                 tmpToFinal.put(key, policy.toFinalObjectName(key));
-            } else if (!policy.isManagedKey(key) || !policy.isOwnedBy(key, userId)) {
+            } else if (!policy.isOwnedBy(key, userId)) {
                 // 既不是本用户的 tmp/ Key，也不是本用户的正式 Key：拒绝
                 throw new BusinessException(DraftApiStatus.FILE_ACCESS_DENIED);
             }
@@ -196,7 +196,6 @@ public class DraftResourceServiceImpl implements DraftResourceService {
         }
         for (String objectName : finalObjectNames) {
             if (!StringUtils.hasText(objectName)
-                    || !policy.isManagedKey(objectName)
                     || !policy.isOwnedBy(objectName, userId)) {
                 continue;
             }

@@ -14,16 +14,14 @@ import java.util.Set;
  * 同一前缀下 file-service 绑定的是签发侧字段（presign-expiry、分片参数、类型白名单）；
  * 这里只保留保存草稿时需要的验收字段。每个字段都必须与 file-service 的对应项保持一致，
  * 且这里的上限不允许大于签发侧（否则会出现「签发通过但保存被拒」）。
+ * <p>
+ * 对象 Key 不再按业务用途分前缀，统一是 {@code {userId}/{uuid}.{ext}}（直传阶段为 {@code tmp/...}），
+ * 所以这里没有 key-prefix 配置。
  */
 @Data
 @Component
 @ConfigurationProperties(prefix = "weave.file.direct-upload")
 public class DirectUploadProperties {
-
-    /**
-     * 对象 Key 前缀，与 file-service 一致：{prefix}{userId}/{yyyyMM}/{uuid}.{ext}
-     */
-    private String keyPrefix = "res/";
 
     /**
      * 单张图片大小上限

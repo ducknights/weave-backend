@@ -30,11 +30,6 @@ public class AvatarUploadProperties {
     private DataSize maxSize = DataSize.ofMegabytes(2);
 
     /**
-     * 对象 Key 前缀，最终格式：{prefix}{userId}/{uuid}.{ext}
-     */
-    private String keyPrefix = "avatar/";
-
-    /**
      * 允许的头像 MIME 类型
      */
     private Set<String> allowedTypes = Set.of(

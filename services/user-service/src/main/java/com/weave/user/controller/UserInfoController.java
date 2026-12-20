@@ -89,7 +89,7 @@ public class UserInfoController {
      * 确认头像已上传，校验通过后更新用户头像。
      * <p>
      * 签发已下放到 file-service（{@code POST /api/file/presign}，{@code purpose=AVATAR}，
-     * 返回 {@code tmp/avatar/...} Key）；本接口负责把临时对象转正、复核并写入头像。
+ * 返回 {@code tmp/{userId}/...} Key）；本接口负责把临时对象转正、复核并写入头像。
      *
      * @param dto 上传完成后拿到的对象 Key（tmp/ 或已转正的 avatar/ 前缀）
      * @return 最终头像路径

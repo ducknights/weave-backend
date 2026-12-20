@@ -6,24 +6,19 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
-import java.time.YearMonth;
-import java.time.format.DateTimeFormatter;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * 草稿资源的对象 Key 与类型/大小策略。
+ * 草稿资源的类型/大小与有效期策略。
  * <p>
- * Key 形状 {@code {prefix}{userId}/{yyyyMM}/{uuid}.{ext}} 是内容服务验收时的**契约**：
- * 内容服务按 {@code prefix + userId + "/"} 判定归属，所以这里的前缀归一化规则必须与
- * 内容服务的 {@code DraftUploadValidator} 保持一致（都从同一个配置键读取）。
+ * Key 布局由公共骨架统一决定（{@code {userId}/{uuid}.{ext}}，临时加 {@code tmp/}），
+ * 与内容服务的验收规则共享同一个契约：先按 {@code tmp/{userId}/} 判归属，转正后去掉 {@code tmp/}。
  */
 @Component
 @RequiredArgsConstructor
 public class DraftUploadPolicy extends AbstractUploadPolicy {
-
-    private static final DateTimeFormatter MONTH_FORMATTER = DateTimeFormatter.ofPattern("yyyyMM");
 
     private static final int MAX_EXPIRY_SECONDS = 7 * 24 * 60 * 60;
 
@@ -69,14 +64,6 @@ public class DraftUploadPolicy extends AbstractUploadPolicy {
     }
 
     @Override
-    public String buildObjectName(Long userId, String contentType) {
-        String extension = extensionOf(contentType);
-        return prefix() + userId + "/"
-                + YearMonth.now().format(MONTH_FORMATTER) + "/"
-                + newObjectId() + "." + extension;
-    }
-
-    @Override
     protected Map<String, String> extensions() {
         return EXTENSIONS;
     }
@@ -91,11 +78,6 @@ public class DraftUploadPolicy extends AbstractUploadPolicy {
             allowed.addAll(properties.getAllowedVideoTypes());
         }
         return allowed;
-    }
-
-    @Override
-    protected String prefix() {
-        return normalizePrefix(properties.getKeyPrefix(), "res/");
     }
 
     @Override

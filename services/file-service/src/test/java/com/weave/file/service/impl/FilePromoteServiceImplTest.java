@@ -40,8 +40,8 @@ import static org.mockito.Mockito.when;
 @DisplayName("FilePromoteServiceImpl 转正")
 class FilePromoteServiceImplTest {
 
-    private static final String TMP = "tmp/res/1001/202612/abc.jpg";
-    private static final String FINAL = "res/1001/202612/abc.jpg";
+    private static final String TMP = "tmp/1001/abc.jpg";
+    private static final String FINAL = "1001/abc.jpg";
 
     @Mock
     private MinioUtil minioUtil;
@@ -119,22 +119,26 @@ class FilePromoteServiceImplTest {
     }
 
     @Test
-    @DisplayName("用途不匹配：头像转正不接受 res/ 前缀的临时对象")
-    void promoteRejectsWrongPurpose() {
-        List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.AVATAR, List.of(TMP)));
+    @DisplayName("头像与草稿共用一种 Key 布局：tmp/{userId}/... 可直接按头像用途转正")
+    void promoteAvatarUsesSameLayout() {
+        String avatarTmp = "tmp/1001/avatar.jpg";
+        String avatarFinal = "1001/avatar.jpg";
+        when(minioUtil.statObject(avatarFinal)).thenReturn(null);
+        when(minioUtil.statObject(avatarTmp)).thenReturn(stat());
 
-        assertFalse(items.get(0).succeeded());
-        assertEquals(UploadApiStatus.FILE_PATH_INVALID.getMsg(), items.get(0).error());
-        assertEquals(UploadApiStatus.FILE_PATH_INVALID.getCode(), items.get(0).code());
-        verifyNoInteractions(minioUtil);
+        List<FilePromoteItem> items = service.promote(
+                new FilePromoteRequest(1001L, UploadPurpose.AVATAR, List.of(avatarTmp)));
+
+        assertTrue(items.get(0).succeeded());
+        assertEquals(avatarFinal, items.get(0).objectName());
+        verify(minioUtil).copyObject(avatarTmp, avatarFinal);
     }
 
     @Test
     @DisplayName("路径穿越被拒")
     void promoteRejectsPathTraversal() {
         List<FilePromoteItem> items = service.promote(
-                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of("tmp/res/1001/../1002/x.jpg")));
+                new FilePromoteRequest(1001L, UploadPurpose.DRAFT, List.of("tmp/1001/../1002/x.jpg")));
 
         assertFalse(items.get(0).succeeded());
         assertEquals(UploadApiStatus.FILE_PATH_INVALID.getMsg(), items.get(0).error());
@@ -144,11 +148,11 @@ class FilePromoteServiceImplTest {
     @Test
     @DisplayName("部分失败不影响同批其它项：逐项返回结果")
     void promoteReturnsPerItemResults() {
-        String okTmp = "tmp/res/1001/202612/ok.png";
-        String missingTmp = "tmp/res/1001/202612/missing.png";
-        when(minioUtil.statObject("res/1001/202612/ok.png")).thenReturn(null);
+        String okTmp = "tmp/1001/ok.png";
+        String missingTmp = "tmp/1001/missing.png";
+        when(minioUtil.statObject("1001/ok.png")).thenReturn(null);
         when(minioUtil.statObject(okTmp)).thenReturn(stat());
-        when(minioUtil.statObject("res/1001/202612/missing.png")).thenReturn(null);
+        when(minioUtil.statObject("1001/missing.png")).thenReturn(null);
         when(minioUtil.statObject(missingTmp)).thenReturn(null);
 
         List<FilePromoteItem> items = service.promote(
@@ -157,7 +161,7 @@ class FilePromoteServiceImplTest {
         assertEquals(2, items.size());
         assertTrue(items.get(0).succeeded());
         assertFalse(items.get(1).succeeded());
-        verify(minioUtil).copyObject(eq(okTmp), eq("res/1001/202612/ok.png"));
+        verify(minioUtil).copyObject(eq(okTmp), eq("1001/ok.png"));
     }
 
     @Test

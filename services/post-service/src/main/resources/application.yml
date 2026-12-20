@@ -93,8 +93,6 @@ weave:
     #   - 本服务（内容服务）：验收侧（保存草稿时校验归属/存在/大小/类型）+ 登记表 + 清理任务
     # 这里的上限必须 ≤ file-service 的签发上限，改配置时两边同步。
     direct-upload:
-      # 直传对象 Key 前缀：res/{userId}/{yyyyMM}/{uuid}.{ext}
-      key-prefix: res/
       # 保存草稿时校验的大小上限
       max-image-size: 10MB
       max-video-size: 200MB

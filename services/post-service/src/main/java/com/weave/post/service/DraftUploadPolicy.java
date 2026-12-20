@@ -5,21 +5,20 @@ import com.weave.post.exception.BusinessException;
 import com.weave.post.model.enums.DraftApiStatus;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 
 import java.util.Locale;
 
 /**
  * 草稿直传对象的**验收**策略（兜底层）。
  * <p>
- * 签发侧的唯一真相在 file-service（对象 Key 布局、允许类型、大小上限都由它决定）；
- * 这里保留一份最小校验是为了两件事：
+ * 签发侧的唯一真相在 file-service（允许类型、大小上限由它决定）；这里保留一份最小校验是为了两件事：
  * <ol>
  *   <li>保存草稿时用本地 {@code statObject} 复核，避免把「一次批量校验」变成 N 次跨服务 RPC；</li>
  *   <li>签发侧配置被绕过或写错时，仍有一道兜底。</li>
  * </ol>
- * 因此这里只做判断，不再生成对象 Key——Key 的形状是跨服务契约，
- * 由 file-service 生成、这里按 {@code {prefix}{userId}/} 判定归属。
+ * <p>
+ * Key 布局与签发侧共享同一份契约：正式 {@code {userId}/{uuid}.{ext}}、
+ * 临时 {@code tmp/{userId}/{uuid}.{ext}}，不含任何业务前缀。
  */
 @Component
 @RequiredArgsConstructor
@@ -31,17 +30,6 @@ public class DraftUploadPolicy {
     private static final String TMP_PREFIX = "tmp/";
 
     private final DirectUploadProperties properties;
-
-    /**
-     * 对象 Key 前缀，保证以 {@code /} 结尾（与 file-service 的归一化规则一致）
-     */
-    private String prefix() {
-        String prefix = properties.getKeyPrefix();
-        if (!StringUtils.hasText(prefix)) {
-            return "res/";
-        }
-        return prefix.endsWith("/") ? prefix : prefix + "/";
-    }
 
     /**
      * 归一化 MIME 类型：去空白、小写、去掉 {@code ;} 之后的参数
@@ -92,25 +80,18 @@ public class DraftUploadPolicy {
     }
 
     /**
-     * 是否为直传前缀下的受管 Key
-     */
-    public boolean isManagedKey(String objectName) {
-        return objectName != null && objectName.startsWith(prefix());
-    }
-
-    /**
-     * 是否为临时 Key（{@code tmp/res/...}）：需要先转正才能落库
+     * 是否为临时 Key（{@code tmp/...}）：需要先转正才能落库
      */
     public boolean isTmpKey(String objectName) {
-        return objectName != null && objectName.startsWith(TMP_PREFIX + prefix());
+        return objectName != null && objectName.startsWith(TMP_PREFIX);
     }
 
     /**
-     * 临时 Key 是否属于指定用户（{@code tmp/res/{userId}/...}）
+     * 临时 Key 是否属于指定用户（{@code tmp/{userId}/...}）
      */
     public boolean isTmpOwnedBy(String objectName, Long userId) {
         return objectName != null && userId != null
-                && objectName.startsWith(TMP_PREFIX + prefix() + userId + "/");
+                && objectName.startsWith(TMP_PREFIX + userId + "/");
     }
 
     /**
@@ -124,10 +105,12 @@ public class DraftUploadPolicy {
     }
 
     /**
-     * 是否属于指定用户
+     * 是否属于指定用户的正式 Key（{@code {userId}/...}，不含 tmp/）
      */
     public boolean isOwnedBy(String objectName, Long userId) {
-        return objectName != null && userId != null
-                && objectName.startsWith(prefix() + userId + "/");
+        if (objectName == null || userId == null || isTmpKey(objectName)) {
+            return false;
+        }
+        return objectName.startsWith(userId + "/");
     }
 }

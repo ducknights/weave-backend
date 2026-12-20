@@ -3,7 +3,7 @@
 > 基线：`weave-backend` 当前 `master`（`6d75dd6`）
 > 范围：**只做 draft/post 的领域模型合并**（单聚合、单表、单状态机、单资源表）。
 > **不包含**上一轮讨论的 `tmp/` 转正 / 生命周期改造；那件事在本方案落地后另开一轮。
-> **实施状态（2026-12-20）：已落地。** P0–P5 全部完成：统一 `Post` 聚合/`post` 表/状态机/`post_resource`、删除 `com.weave.draft` 领域包、修复 `resourcesPath` 别名、本机 `weave-post` 已执行迁移（旧表改名为 `draft_legacy_20261220`、`draft_resource_legacy_20261220` 留存；迁移前整库备份在 `D:\Graduation Design\bak\weave-post_before_content_merge_20261220.sql`）。
+> **实施状态（2026-12-20）：已落地。** P0–P5 全部完成：统一 `Post` 聚合/`post` 表/状态机/`post_resource`、删除 `com.weave.draft` 领域包、修复 `resourcesPath` 别名、本机 `weave-post` 已执行迁移（旧 `draft` / `draft_resource` 直接删除，无存量数据需要迁移）。
 >
 > 实施结果与验证：
 > - 迁移脚本：[docs/sql/post-content-merge.sql](sql/post-content-merge.sql)；在克隆库先用空草稿库跑通，再用 3 条草稿 + 归档草稿的构造数据验证过映射（草稿状态 1/2/4→4/5/6、资源元数据搬迁、已归档只合审核字段不重插、旧 public 全保留）。

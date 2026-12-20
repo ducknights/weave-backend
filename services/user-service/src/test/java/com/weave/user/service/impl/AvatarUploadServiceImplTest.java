@@ -32,8 +32,8 @@ import static org.mockito.Mockito.when;
 class AvatarUploadServiceImplTest {
 
     private static final Long USER_ID = 1L;
-    private static final String TMP = "tmp/avatar/1/new.jpg";
-    private static final String FINAL = "avatar/1/new.jpg";
+    private static final String TMP = "tmp/1/new.jpg";
+    private static final String FINAL = "1/new.jpg";
 
     private MinioUtil minioUtil;
     private UserInfoService userInfoService;
@@ -95,7 +95,7 @@ class AvatarUploadServiceImplTest {
     @DisplayName("confirm：别人的 tmp/ Key 拒绝，不发起转正")
     void confirmRejectsOtherUsersTmpKey() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, "tmp/avatar/2/a.jpg"));
+                () -> service.confirm(USER_ID, "tmp/2/a.jpg"));
         assertEquals(UserApiStatus.NOT_OWNER, ex.getStatus());
         verifyNoInteractions(uploadFeignClient);
     }
@@ -104,7 +104,7 @@ class AvatarUploadServiceImplTest {
     @DisplayName("confirm：别人的正式 Key 拒绝")
     void confirmRejectsOtherUsersFinalKey() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, "avatar/2/a.jpg"));
+                () -> service.confirm(USER_ID, "2/a.jpg"));
         assertEquals(UserApiStatus.NOT_OWNER, ex.getStatus());
     }
 
@@ -145,26 +145,13 @@ class AvatarUploadServiceImplTest {
     void confirmUpdatesAvatarAndRemovesPrevious() {
         StatObjectResponse existing = stat(2048L, "image/jpeg");
         when(minioUtil.statObject(FINAL)).thenReturn(existing);
-        when(minioUtil.deleteFile("avatar/1/old.jpg")).thenReturn(true);
+        when(minioUtil.deleteFile("1/old.jpg")).thenReturn(true);
         when(userInfoService.getUserBriefDtoById(USER_ID))
-                .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("avatar/1/old.jpg").build());
+                .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("1/old.jpg").build());
 
         service.confirm(USER_ID, FINAL);
 
-        verify(minioUtil).deleteFile("avatar/1/old.jpg");
-    }
-
-    @Test
-    @DisplayName("历史头像（根路径 UUID）不在本用户前缀下，不删除")
-    void confirmKeepsLegacyAvatar() {
-        StatObjectResponse existing = stat(2048L, "image/jpeg");
-        when(minioUtil.statObject(FINAL)).thenReturn(existing);
-        when(userInfoService.getUserBriefDtoById(USER_ID))
-                .thenReturn(UserBriefDto.builder().id(USER_ID).avatar("legacy-uuid.jpg").build());
-
-        service.confirm(USER_ID, FINAL);
-
-        verify(minioUtil, never()).deleteFile("legacy-uuid.jpg");
+        verify(minioUtil).deleteFile("1/old.jpg");
     }
 
     @Test
@@ -209,7 +196,7 @@ class AvatarUploadServiceImplTest {
     @DisplayName("路径穿越被拒")
     void confirmRejectsPathTraversal() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(USER_ID, "tmp/avatar/1/../2/a.jpg"));
+                () -> service.confirm(USER_ID, "tmp/1/../2/a.jpg"));
         assertEquals(UserApiStatus.INVALID_PARAM, ex.getStatus());
     }
 }

@@ -13,7 +13,7 @@
 ```
 前端 → /api/draft/file/**（内容服务）→ Feign /internal/file/presign → file-service 签名
                                     └─ 写 draft_upload_record(PENDING)
-前端 → PUT res/{userId}/{yyyyMM}/{uuid}（直接写正式前缀）
+前端 → PUT res/{userId}/{yyyyMM}/{uuid}（直接写正式前缀，旧布局）
 保存草稿 → stat 校验 → markReferenced
 ```
 
@@ -26,10 +26,10 @@
 **改造后**（签发在 file-service，确认才转正）：
 
 ```
-① 前端 → POST /api/file/presign（file-service，JWT）→ 返回 tmp/res/{userId}/{yyyyMM}/{uuid}
+① 前端 → POST /api/file/presign（file-service，JWT）→ 返回 tmp/{userId}/{uuid}.{ext}
 ② 前端 → PUT tmp/... → 对象存储（字节不过网关、不过业务服务）
 ③ 前端 → 保存草稿 / 头像 confirm（业务服务）
-         └─ 调 file-service /internal/file/promote：copy tmp/... → res/...
+         └─ 调 file-service /internal/file/promote：copy tmp/{userId}/... → {userId}/...
          └─ stat 复核 → 本地事务写 post_resource / user_info.avatar
 ④ tmp/ 下未转正对象 → 桶生命周期（默认 1 天）自动删除
 ```
@@ -43,15 +43,15 @@
 
 ## 2. 对象 Key 规则
 
-| 用途 | 临时 Key（签发） | 正式 Key（转正后） |
-| --- | --- | --- |
-| 草稿资源 | `tmp/res/{userId}/{yyyyMM}/{uuid}.{ext}` | `res/{userId}/{yyyyMM}/{uuid}.{ext}` |
-| 头像 | `tmp/avatar/{userId}/{uuid}.{ext}` | `avatar/{userId}/{uuid}.{ext}` |
+| 阶段 | Key |
+| --- | --- |
+| 临时（签发） | `tmp/{userId}/{uuid}.{ext}` |
+| 正式（转正后） | `{userId}/{uuid}.{ext}` |
 
-- 用途由 Key 的**第二段**（`res/` / `avatar/`）决定，file-service 不信任客户端声明的 purpose
-  去匹配分片对象；归属校验统一是 `tmp/{prefix}{userId}/`。
+- **Key 里不出现业务前缀**（没有 `res/`、`avatar/`，也没有月份段）：对象存储不需要人可读的分层，
+  用户维度用第一段 `userId` 分段已经足够。用途只影响允许的类型/大小，以及由哪个业务服务确认。
 - 映射规则是"去掉 `tmp/`"，因此临时 Key 里已经包含了未来正式 Key 的全部信息，
-  **不需要额外查表或再次签发**。
+  **不需要额外查表或再次签发**；归属校验统一是 `tmp/{userId}/`。
 - 之所以不用 `draft/{bizId}/...`：`draftId` 在保存那一刻才生成，重试/回滚后 ID 会变，
   确定性映射就不成立了；而且 `draft/{bizId}` 里没有 `userId`，归属校验只能回查库。
 
@@ -80,17 +80,17 @@
 ```json
 // 请求
 { "userId": 1001, "purpose": "DRAFT",
-  "objectNames": ["tmp/res/1001/202612/abc.jpg"] }
+  "objectNames": ["tmp/1001/abc.jpg"] }
 // 响应（逐项结果，单项失败不影响其它项）
-[ { "tmpObjectName": "tmp/res/1001/202612/abc.jpg",
-    "objectName": "res/1001/202612/abc.jpg", "code": 200, "error": null } ]
+[ { "tmpObjectName": "tmp/1001/abc.jpg",
+    "objectName": "1001/abc.jpg", "code": 200, "error": null } ]
 ```
 
 失败码语义（`code`）：
 
 | code | 含义 | 调用方映射 |
 | --- | --- | --- |
-| 400 | Key 不合法 / 用途不匹配 | `FILE_PATH_INVALID` / `AVATAR_FORMAT_ERROR` |
+| 400 | Key 不合法（非 tmp/ 前缀、路径穿越） | `FILE_PATH_INVALID` / `AVATAR_FORMAT_ERROR` |
 | 403 | 不是本用户的 tmp/ Key | `FILE_ACCESS_DENIED` / `NOT_OWNER` |
 | 404 | 临时对象不存在（没传成功或已被生命周期清理） | `FILE_NOT_FOUND` / `AVATAR_NOT_UPLOADED` |
 | 500/其它 | 存储异常 | `UPLOAD_SERVICE_UNAVAILABLE` |
@@ -114,8 +114,7 @@
 执行 [docs/sql/upload-tmp-promotion.sql](sql/upload-tmp-promotion.sql)：
 
 - 新建 `file_object_record`（`user_id, purpose, object_key UNIQUE, file_size, content_type, status, created_time`）；
-- `draft_upload_record` 改名为 `draft_upload_record_legacy_20261220` 留存（可手工 DROP）；
-- 旧数据可按注释里的 `INSERT ... SELECT` 迁移。
+- 直接 `DROP TABLE draft_upload_record`：签发即登记的旧方案已废弃，且项目没有存量数据。
 
 `file_object_record` 的语义：
 - `PENDING`：已转正、尚未被业务引用 → 保留期后删除对象；
@@ -181,7 +180,6 @@ weave:
       part-size: 5MB
       max-parts-per-batch: 9
       max-parts: 1000
-      key-prefix: res/
       allowed-image-types: image/jpeg,image/png
       allowed-video-types: video/mp4
 ```
@@ -192,7 +190,6 @@ weave:
 weave:
   file:
     direct-upload:
-      key-prefix: res/
       max-image-size: 10MB
       max-video-size: 200MB
       allowed-image-types: image/jpeg,image/png
@@ -209,11 +206,11 @@ weave:
     avatar-upload:
       enabled: true
       max-size: 2MB
-      key-prefix: avatar/
       allowed-types: image/jpeg,image/png,image/webp,image/gif
 ```
 
 `presign-expiry` 只保留在 file-service；用户服务不再持有签发参数。
+**没有 `key-prefix`**：Key 布局由代码统一（`{userId}/{uuid}.{ext}`，临时加 `tmp/`），不需要也不应该配置。
 
 ---
 

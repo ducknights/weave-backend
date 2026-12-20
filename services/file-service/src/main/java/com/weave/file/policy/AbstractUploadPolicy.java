@@ -10,13 +10,15 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 上传策略的公共骨架：前缀归一化、MIME 归一化、扩展名映射、归属判定。
+ * 上传策略的公共骨架：Key 生成、MIME 归一化、扩展名映射、归属判定。
+ * <p>
+ * Key 布局只有一种：正式 {@code {userId}/{uuid}.{ext}}、临时 {@code tmp/{userId}/{uuid}.{ext}}。
+ * 用途不进入 Key —— 同一张桶里靠 userId 分段即可，转正就是去掉 {@code tmp/} 这一层。
  */
 public abstract class AbstractUploadPolicy implements UploadPolicy {
 
     /**
-     * 临时对象前缀。正式 Key 会原样拼在它后面，转正时只需去掉这一层，
-     * 所以用途（res/、avatar/）在临时 Key 里也是可识别的。
+     * 临时对象前缀；转正时只去掉这一层
      */
     protected static final String TMP_PREFIX = "tmp/";
 
@@ -30,11 +32,6 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
      * 配置允许的类型集合
      */
     protected abstract Set<String> allowedTypes();
-
-    /**
-     * 该前缀（保证以 / 结尾）
-     */
-    protected abstract String prefix();
 
     /**
      * 该类型的大小上限（字节）
@@ -70,8 +67,8 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
     }
 
     @Override
-    public boolean isManagedKey(String objectName) {
-        return objectName != null && objectName.startsWith(prefix());
+    public String buildObjectName(Long userId, String contentType) {
+        return userId + "/" + newObjectId() + "." + extensionOf(contentType);
     }
 
     @Override
@@ -81,13 +78,13 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
 
     @Override
     public boolean isTmpKey(String objectName) {
-        return objectName != null && objectName.startsWith(TMP_PREFIX + prefix());
+        return objectName != null && objectName.startsWith(TMP_PREFIX);
     }
 
     @Override
     public boolean isTmpOwnedBy(String objectName, Long userId) {
         return objectName != null && userId != null
-                && objectName.startsWith(TMP_PREFIX + prefix() + userId + "/");
+                && objectName.startsWith(TMP_PREFIX + userId + "/");
     }
 
     @Override
@@ -101,17 +98,8 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
     @Override
     public boolean isOwnedBy(String objectName, Long userId) {
         return objectName != null && userId != null
-                && objectName.startsWith(prefix() + userId + "/");
-    }
-
-    /**
-     * 归一化前缀：空值回退到调用方给的默认值，并保证以 / 结尾
-     */
-    protected static String normalizePrefix(String prefix, String fallback) {
-        if (!StringUtils.hasText(prefix)) {
-            return fallback;
-        }
-        return prefix.endsWith("/") ? prefix : prefix + "/";
+                && !isTmpKey(objectName)
+                && objectName.startsWith(userId + "/");
     }
 
     /**

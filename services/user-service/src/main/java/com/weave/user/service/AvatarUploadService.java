@@ -12,7 +12,7 @@ public interface AvatarUploadService {
     /**
      * 确认头像已上传。
      *
-     * @param objectName 前端上传后拿到的对象 Key（{@code tmp/avatar/...} 或已转正的 {@code avatar/...}）
+     * @param objectName 前端上传后拿到的对象 Key（{@code tmp/{userId}/...} 或已转正的 {@code {userId}/...}）
      * @return 最终头像对象 Key
      */
     String confirm(Long userId, String objectName);

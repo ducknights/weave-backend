@@ -289,7 +289,7 @@ CREATE DATABASE IF NOT EXISTS `weave-recommend` DEFAULT CHARACTER SET utf8mb4;
 | `weave-auth` | `users` | 按实体 `UserAuthDto` 建表（仓库未附带 DDL） |
 | `weave-user` | `user_info`、`user_relations`、`user_actions` | 按 `user-service` 实体建表 |
 | `weave-post` | `post`、`post_resource` | 老基线按 `post-service` 实体建表；再执行 [docs/sql/post-content-merge.sql](docs/sql/post-content-merge.sql) 统一草稿态 |
-| `weave-post` | `file_object_record` | 直传改造后取代 `draft_upload_record`，执行 [docs/sql/upload-tmp-promotion.sql](docs/sql/upload-tmp-promotion.sql)；旧表改名为 `draft_upload_record_legacy_*` 留存 |
+| `weave-post` | `file_object_record` | 直传改造后取代 `draft_upload_record`，执行 [docs/sql/upload-tmp-promotion.sql](docs/sql/upload-tmp-promotion.sql)；旧表直接删除（无存量数据） |
 | `weave-club` | `clubs`、`members`、`activities` | 按 `club-service` 实体建表 |
 | `weave-message` | `im_conversation`、`im_conversation_member`、`im_message`、`notification` | 执行 [docs/sql/message-service.sql](docs/sql/message-service.sql)（含从 `weave-chat` 重命名的迁移） |
 | `weave-recommend` | `user_action` | 见 [docs/manual-todo.md](docs/manual-todo.md) 第 2 节（含索引） |
