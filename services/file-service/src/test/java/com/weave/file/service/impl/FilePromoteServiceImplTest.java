@@ -163,4 +163,40 @@ class FilePromoteServiceImplTest {
                         () -> service.promote(new FilePromoteRequest(null, List.of(TMP))))
                         .getStatus());
     }
+
+    @Test
+    @DisplayName("多对象并发转正：返回顺序与请求顺序一致，单项失败不影响其它项")
+    void promoteMultipleKeysKeepsOrderAndIsolatesFailures() {
+        String tmpA = "tmp/1001/a.jpg";
+        String tmpB = "tmp/1001/b.jpg";
+        String tmpC = "tmp/1001/c.jpg";
+        String finalA = "1001/a.jpg";
+        String finalB = "1001/b.jpg";
+        String finalC = "1001/c.jpg";
+        // a、c 正常；b 的临时对象不存在
+        when(minioUtil.statObject(finalA)).thenReturn(null);
+        when(minioUtil.statObject(finalC)).thenReturn(null);
+        when(minioUtil.statObject(finalB)).thenReturn(null);
+        StatObjectResponse statA = stat();
+        StatObjectResponse statC = stat();
+        when(minioUtil.statObject(tmpA)).thenReturn(statA);
+        when(minioUtil.statObject(tmpB)).thenReturn(null);
+        when(minioUtil.statObject(tmpC)).thenReturn(statC);
+
+        List<FilePromoteItem> items = service.promote(
+                new FilePromoteRequest(1001L, List.of(tmpA, tmpB, tmpC)));
+
+        assertEquals(3, items.size());
+        // 顺序按请求，而不是按完成顺序
+        assertEquals(tmpA, items.get(0).tmpObjectName());
+        assertEquals(tmpB, items.get(1).tmpObjectName());
+        assertEquals(tmpC, items.get(2).tmpObjectName());
+        assertTrue(items.get(0).succeeded());
+        assertFalse(items.get(1).succeeded());
+        assertEquals(UploadApiStatus.FILE_NOT_FOUND.getCode(), items.get(1).code());
+        assertTrue(items.get(2).succeeded());
+        verify(minioUtil).copyObject(tmpA, finalA);
+        verify(minioUtil).copyObject(tmpC, finalC);
+        verify(minioUtil, never()).copyObject(eq(tmpB), anyString());
+    }
 }
