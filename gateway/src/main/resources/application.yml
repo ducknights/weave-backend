@@ -25,18 +25,11 @@ spring:
 
 management:
   endpoints:
-    # 公网入口已经打通，actuator 默认全部关闭。
-    # 原因：原来的 include: "*" 会暴露 /actuator/heapdump —— 那是 JVM 堆快照，
-    # 里面有明文的数据库口令、JWT_SECRET、Redis 密码，任何人直连源站 IP 就能拖走。
-    # 需要排查时临时改成 true，并且只开 health，用完记得改回来。
     enabled-by-default: false
   tracing:
     enabled: true
     sampling:
       probability: 1.0
-    baggage:
-      remote-fields:
-        - X_USER_DETAIL
   zipkin:
     tracing:
       endpoint: http://localhost:9411/api/v2/spans
