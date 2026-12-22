@@ -1,17 +1,11 @@
 package com.weave.file.controller;
 
-import com.weave.model.model.dto.file.FilePresignItem;
-import com.weave.model.model.dto.file.FilePresignRequest;
-import com.weave.model.model.dto.file.MultipartAbortRequest;
-import com.weave.model.model.dto.file.MultipartCompleteRequest;
-import com.weave.model.model.dto.file.MultipartInitRequest;
-import com.weave.model.model.dto.file.MultipartInitResult;
-import com.weave.model.model.dto.file.MultipartPartItem;
-import com.weave.model.model.dto.file.MultipartPartsRequest;
-import com.weave.model.model.dto.file.UploadPurpose;
+import com.weave.file.policy.AvatarUploadPolicy;
+import com.weave.file.policy.DraftUploadPolicy;
 import com.weave.file.policy.UploadPolicy;
-import com.weave.file.policy.UploadPolicyRegistry;
-import com.weave.file.service.UploadSignService;
+import com.weave.file.service.FilePromoteService;
+import com.weave.model.model.dto.file.FilePromoteItem;
+import com.weave.model.model.dto.file.FilePromoteRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -25,10 +19,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 内部签发接口。
+ * 内部接口：只接受服务间调用（{@code X-Internal-Secret}），不经过网关。
  * <p>
- * 只暴露给内容服务（草稿）与用户服务（头像），不经过网关；调用方需带内部密钥头。
- * 返回值是裸 DTO 而不是 ApiResult，和仓库里其它内部 Feign 接口（如 {@code /api/user/info/batch}）保持一致。
+ * 公开的 presign / 分片签名在 {@link PublicFileController}；这里只剩
+ * **转正**（业务服务确认时调用）与**策略快照**（排障用）。
+ * 返回裸 DTO，不套 {@code ApiResult}，与仓库其它内部 Feign 接口一致。
  */
 @Slf4j
 @RestController
@@ -36,47 +31,16 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class InternalFileController {
 
-    private final UploadSignService uploadSignService;
-    private final UploadPolicyRegistry policyRegistry;
+    private final FilePromoteService filePromoteService;
+    private final DraftUploadPolicy draftPolicy;
+    private final AvatarUploadPolicy avatarPolicy;
 
     /**
-     * 申请单次 PUT 直传 URL（批量）
+     * 批量转正 {@code tmp/} 下的临时对象；逐项返回结果。
      */
-    @PostMapping("/presign")
-    public List<FilePresignItem> presign(@RequestBody FilePresignRequest request) {
-        return uploadSignService.presign(request);
-    }
-
-    /**
-     * 初始化分片上传
-     */
-    @PostMapping("/multipart/init")
-    public MultipartInitResult initMultipart(@RequestBody MultipartInitRequest request) {
-        return uploadSignService.initMultipart(request);
-    }
-
-    /**
-     * 批量申请分片 URL
-     */
-    @PostMapping("/multipart/parts")
-    public List<MultipartPartItem> signParts(@RequestBody MultipartPartsRequest request) {
-        return uploadSignService.signParts(request);
-    }
-
-    /**
-     * 提交分片清单
-     */
-    @PostMapping("/multipart/complete")
-    public String completeMultipart(@RequestBody MultipartCompleteRequest request) {
-        return uploadSignService.completeMultipart(request);
-    }
-
-    /**
-     * 放弃分片上传
-     */
-    @PostMapping("/multipart/abort")
-    public void abortMultipart(@RequestBody MultipartAbortRequest request) {
-        uploadSignService.abortMultipart(request);
+    @PostMapping("/promote")
+    public List<FilePromoteItem> promote(@RequestBody FilePromoteRequest request) {
+        return filePromoteService.promote(request);
     }
 
     /**
@@ -85,15 +49,18 @@ public class InternalFileController {
     @GetMapping("/policies")
     public Map<String, Object> policies() {
         Map<String, Object> result = new LinkedHashMap<>();
-        for (UploadPurpose purpose : UploadPurpose.values()) {
-            UploadPolicy policy = policyRegistry.get(purpose);
-            Map<String, Object> item = new LinkedHashMap<>();
-            item.put("enabled", policy.enabled());
-            item.put("supportsMultipart", policy.supportsMultipart());
-            item.put("presignExpirySeconds", policy.presignExpirySeconds());
-            result.put(purpose.name(), item);
-        }
+        result.put("draft", describe(draftPolicy));
+        result.put("avatar", describe(avatarPolicy));
         return result;
+    }
+
+    private Map<String, Object> describe(UploadPolicy policy) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("enabled", policy.enabled());
+        item.put("supportsMultipart", policy.supportsMultipart());
+        item.put("presignExpirySeconds", policy.presignExpirySeconds());
+        item.put("maxFilesPerBatch", policy.maxFilesPerBatch());
+        return item;
     }
 
     /**

@@ -4,14 +4,20 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.weave.model.util.CacheKeyUtil;
+import com.weave.post.model.enums.DraftApiStatus;
+import com.weave.post.model.vo.DraftVo;
 import com.weave.post.exception.BusinessException;
 import com.weave.post.mapper.PostMapper;
+import com.weave.post.mapper.PostResourceMapper;
 import com.weave.post.model.enums.PostApiStatus;
 import com.weave.post.model.enums.PostStatus;
 import com.weave.post.repository.PostRepository;
+import com.weave.post.model.entity.PostResource;
 import com.weave.redis.util.RedisUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 import com.weave.redis.constant.CacheKey;
 import com.weave.model.model.dto.ClubBriefDto;
 import com.weave.model.model.dto.PostDetailVo;
@@ -27,11 +33,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @Log4j2
 @RequiredArgsConstructor
 public class PostQueryServiceImpl extends ServiceImpl<PostMapper, Post> implements PostQueryService {
+
+    /** 草稿领取锁的前缀：锁存在即表示该内容已被审核员领取 */
+    private static final String CLAIM_LOCK_PREFIX = "draft:claim:";
+    /** 领取锁持有 30 分钟，到期自动释放（防止审核员中途放弃导致内容被永久占用） */
+    private static final long CLAIM_LEASE_MINUTES = 30;
 
     /** 热门列表单页最大条数 */
     private static final int HOT_PAGE_MAX_SIZE = 50;
@@ -45,6 +57,8 @@ public class PostQueryServiceImpl extends ServiceImpl<PostMapper, Post> implemen
     private final PostRepository postRepository;
     private final RedisUtil redisUtil;
     private final PostCommandService postCommandService;
+    private final PostResourceMapper postResourceMapper;
+    private final RedissonClient redissonClient;
 
     /**
      * 用户点击帖子详情
@@ -95,9 +109,11 @@ public class PostQueryServiceImpl extends ServiceImpl<PostMapper, Post> implemen
 
     @Override
     public List<PostDetailVo> getPostsByUser(Long userId) {
-        // 1，查询该用户发布的帖子（查询条件在 Service 层构建）
+        // 1，查询该用户**已发布且公开**的帖子。
+        // 合并后同一张表还有草稿/审核中/驳回/隐藏/删除的行，公开接口必须显式限定 PUBLIC，否则会泄露草稿。
         LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<Post>()
-                .eq(Post::getUserId, userId);
+                .eq(Post::getUserId, userId)
+                .eq(Post::getStatus, PostStatus.PUBLIC);
         List<Post> posts = postMapper.selectList(wrapper);
         // 2，转换为 PostDetailVo
         return convertToPostDetailVoList(posts);
@@ -123,7 +139,7 @@ public class PostQueryServiceImpl extends ServiceImpl<PostMapper, Post> implemen
         Page<Post> pageParam = new Page<>(page, size);
         LambdaQueryWrapper<Post> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(Post::getStatus, PostStatus.PUBLIC)
-                .orderByDesc(Post::getCreatedTime);
+                .orderByDesc(Post::getPublishedTime);
         Page<Post> postPage = postMapper.selectPage(pageParam, wrapper);
         if (postPage.getRecords().isEmpty()){ throw new BusinessException(PostApiStatus.POST_NOT_FOUND); }
         // 2，转换为 PostDetailVo
@@ -251,5 +267,81 @@ public class PostQueryServiceImpl extends ServiceImpl<PostMapper, Post> implemen
     public void loadCache() {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         userFeignClient.loadCacheLikeAndCollect(currentUserId);
+    }
+
+    // ==================== 草稿 / 审核查询（同一 Post 聚合） ====================
+
+    /**
+     * 获取当前用户正在编辑的草稿。合并后草稿就是 post 表中 status=DRAFT 的那一行。
+     */
+    @Override
+    public DraftVo getDraftDetail(Long userId) {
+        Post post = postMapper.selectOne(new LambdaQueryWrapper<Post>()
+                .eq(Post::getUserId, userId)
+                .eq(Post::getStatus, PostStatus.DRAFT));
+        if (post == null) {
+            return null;
+        }
+        return toDraftVo(post, loadResources(post.getPostId()));
+    }
+
+    /**
+     * 拉取一条待审核的内容。
+     * <p>
+     * 只用 Redisson 锁实现抢占式领取：按更新时间升序扫描待审核行，逐条尝试加锁；
+     * 锁本身即代表“已被某个审核员领取”，持有 30 分钟后自动释放。
+     */
+    @Override
+    public DraftVo claimPendingDraft(Long reviewerId) {
+        List<Post> pending = postMapper.selectList(new LambdaQueryWrapper<Post>()
+                .eq(Post::getStatus, PostStatus.PENDING)
+                .orderByAsc(Post::getUpdatedTime));
+        for (Post post : pending) {
+            RLock claimLock = getClaimLock(post.getPostId());
+            try {
+                // 不等待、持有 30 分钟：拿不到说明已被其他审核员领走，继续看下一条
+                if (!claimLock.tryLock(0, CLAIM_LEASE_MINUTES, TimeUnit.MINUTES)) {
+                    continue;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new BusinessException(PostApiStatus.SYSTEM_ERROR);
+            }
+            log.info("审核员 {} 拉取待审核内容成功: postId={}", reviewerId, post.getPostId());
+            return toDraftVo(post, loadResources(post.getPostId()));
+        }
+        // 没有可领取的待审核内容
+        log.info("审核员 {} 尝试拉取待审核内容，但当前无可用内容", reviewerId);
+        throw new BusinessException(DraftApiStatus.NO_PENDING_DRAFT);
+    }
+
+    private RLock getClaimLock(Long postId) {
+        return redissonClient.getLock(CacheKeyUtil.buildLockKey(CLAIM_LOCK_PREFIX + postId));
+    }
+
+    private List<String> loadResources(Long postId) {
+        return postResourceMapper.selectByPostIds(List.of(postId)).stream()
+                .map(PostResource::getResourcePath)
+                .toList();
+    }
+
+    /**
+     * 转草稿接口的响应对象：字段名保留 draftId/publishedPostId 以兼容既有前端契约，
+     * 值都来自同一个统一内容 ID。
+     */
+    private DraftVo toDraftVo(Post post, List<String> resources) {
+        return DraftVo.builder()
+                .draftId(post.getPostId())
+                .userId(post.getUserId())
+                .clubId(post.getClubId())
+                .title(post.getTitle())
+                .content(post.getContent())
+                .status(post.getStatus())
+                .reviewRemark(post.getReviewRemark())
+                .publishedPostId(post.getPublishedTime() == null ? null : post.getPostId())
+                .resources(resources)
+                .createdTime(post.getCreatedTime())
+                .updatedTime(post.getUpdatedTime())
+                .build();
     }
 }

@@ -33,17 +33,17 @@ class UploadPolicyTest {
         return properties;
     }
 
+    private static final String OBJECT_ID = "0123456789abcdef0123456789abcdef";
+
     @Test
-    @DisplayName("草稿 Key 形状：res/{userId}/{yyyyMM}/{uuid}.{ext}")
+    @DisplayName("Key 形状：正式 {userId}/{uuid}.{ext}，临时只多一层 tmp/")
     void draftKeyShape() {
-        DraftUploadPolicy policy = new DraftUploadPolicy(draftProperties());
+        String finalKey = ObjectKeys.finalKey(1001L, OBJECT_ID, "png");
 
-        String objectName = policy.buildObjectName(1001L, "image/png");
-
-        assertTrue(objectName.matches("res/1001/\\d{6}/[0-9a-f]{32}\\.png"), objectName);
-        assertTrue(policy.isManagedKey(objectName));
-        assertTrue(policy.isOwnedBy(objectName, 1001L));
-        assertFalse(policy.isOwnedBy(objectName, 1002L));
+        assertEquals("1001/" + OBJECT_ID + ".png", finalKey);
+        assertTrue(ObjectKeys.isOwnedBy(finalKey, 1001L));
+        assertFalse(ObjectKeys.isOwnedBy(finalKey, 1002L));
+        assertFalse(ObjectKeys.isTmp(finalKey));
     }
 
     @Test
@@ -51,11 +51,11 @@ class UploadPolicyTest {
     void draftExtensionMapping() {
         DraftUploadPolicy policy = new DraftUploadPolicy(draftProperties());
 
-        assertTrue(policy.buildObjectName(1L, "image/webp").endsWith(".webp"));
+        assertTrue(policy.buildTmpObjectName(1L, "image/webp").endsWith(".webp"));
 
         DirectUploadProperties withGif = draftProperties();
         withGif.setAllowedImageTypes(Set.of("image/jpeg", "image/gif"));
-        assertTrue(new DraftUploadPolicy(withGif).buildObjectName(1L, "image/gif").endsWith(".gif"));
+        assertTrue(new DraftUploadPolicy(withGif).buildTmpObjectName(1L, "image/gif").endsWith(".gif"));
     }
 
     @Test
@@ -96,15 +96,13 @@ class UploadPolicyTest {
     }
 
     @Test
-    @DisplayName("头像 Key 形状：avatar/{userId}/{uuid}.{ext}，不带月份段")
+    @DisplayName("头像 Key 形状与草稿一致：{userId}/{uuid}.{ext}")
     void avatarKeyShape() {
-        AvatarUploadPolicy policy = new AvatarUploadPolicy(new AvatarUploadProperties());
+        String finalKey = ObjectKeys.finalKey(7L, OBJECT_ID, "jpg");
 
-        String objectName = policy.buildObjectName(7L, "image/jpeg");
-
-        assertTrue(objectName.matches("avatar/7/[0-9a-f]{32}\\.jpg"), objectName);
-        assertTrue(policy.isOwnedBy(objectName, 7L));
-        assertFalse(policy.isOwnedBy(objectName, 8L));
+        assertEquals("7/" + OBJECT_ID + ".jpg", finalKey);
+        assertTrue(ObjectKeys.isOwnedBy(finalKey, 7L));
+        assertFalse(ObjectKeys.isOwnedBy(finalKey, 8L));
     }
 
     @Test
@@ -123,5 +121,37 @@ class UploadPolicyTest {
 
         properties.setEnabled(false);
         assertFalse(new AvatarUploadPolicy(properties).enabled());
+    }
+
+    @Test
+    @DisplayName("草稿临时 Key：tmp/{userId}/{uuid}.{ext}，转正只去掉 tmp/ 前缀")
+    void draftTmpKeyMapping() {
+        DraftUploadPolicy policy = new DraftUploadPolicy(draftProperties());
+
+        String tmp = policy.buildTmpObjectName(1001L, "image/png");
+
+        assertTrue(tmp.matches("tmp/1001/[0-9a-f]{32}\\.png"), tmp);
+        assertTrue(ObjectKeys.isTmp(tmp));
+        assertTrue(ObjectKeys.isTmpOwnedBy(tmp, 1001L));
+        assertFalse(ObjectKeys.isTmpOwnedBy(tmp, 1002L));
+
+        String finalName = ObjectKeys.toFinal(tmp);
+        assertEquals(tmp.substring("tmp/".length()), finalName);
+        assertTrue(finalName.matches("1001/[0-9a-f]{32}\\.png"), finalName);
+        // 映射是确定性的：同一个临时 Key 永远得到同一个正式 Key
+        assertEquals(finalName, ObjectKeys.toFinal(tmp));
+    }
+
+    @Test
+    @DisplayName("头像与草稿共用同一种 Key 布局，不再有 avatar/ 前缀")
+    void avatarUsesSameKeyLayout() {
+        AvatarUploadPolicy policy = new AvatarUploadPolicy(new AvatarUploadProperties());
+
+        String tmp = policy.buildTmpObjectName(7L, "image/jpeg");
+
+        assertTrue(tmp.matches("tmp/7/[0-9a-f]{32}\\.jpg"), tmp);
+        assertTrue(ObjectKeys.isTmpOwnedBy(tmp, 7L));
+        assertFalse(ObjectKeys.isTmpOwnedBy(tmp, 8L));
+        assertTrue(ObjectKeys.toFinal(tmp).matches("7/[0-9a-f]{32}\\.jpg"));
     }
 }

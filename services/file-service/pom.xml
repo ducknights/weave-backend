@@ -44,6 +44,11 @@
             <groupId>org.example</groupId>
             <artifactId>minio-spring-boot-starter</artifactId>
         </dependency>
+        <!-- 公开签发接口需要识别登录用户（网关注入的签名头 → SecurityUtils.getCurrentUserId） -->
+        <dependency>
+            <groupId>org.example</groupId>
+            <artifactId>security-spring-boot-starter</artifactId>
+        </dependency>
         <!-- 读 URL 缓存：同一 Key 在 TTL 内返回同一签名，浏览器缓存才有效 -->
         <dependency>
             <groupId>org.example</groupId>

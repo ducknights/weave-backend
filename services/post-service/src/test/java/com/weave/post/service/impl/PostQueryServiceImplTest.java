@@ -11,11 +11,15 @@ import com.weave.post.feign.ClubFeignClient;
 import com.weave.post.feign.RecommendFeignClient;
 import com.weave.post.feign.UserFeignClient;
 import com.weave.post.mapper.PostMapper;
+import com.weave.post.mapper.PostResourceMapper;
 import com.weave.post.model.entity.Post;
+import com.weave.post.model.entity.PostResource;
 import com.weave.post.model.enums.PostApiStatus;
 import com.weave.post.model.enums.PostStatus;
 import com.weave.post.repository.PostRepository;
 import com.weave.post.service.PostCommandService;
+import com.weave.post.model.enums.DraftApiStatus;
+import com.weave.post.model.vo.DraftVo;
 import com.weave.redis.constant.CacheKey;
 import com.weave.redis.util.RedisUtil;
 import com.weave.security.util.SecurityUtils;
@@ -29,6 +33,8 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.api.RLock;
+import org.redisson.api.RedissonClient;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -57,6 +63,10 @@ class PostQueryServiceImplTest {
     private RedisUtil redisUtil;
     @Mock
     private PostCommandService postCommandService;
+    @Mock
+    private PostResourceMapper postResourceMapper;
+    @Mock
+    private RedissonClient redissonClient;
 
     @InjectMocks
     private PostQueryServiceImpl postQueryService;
@@ -490,6 +500,86 @@ class PostQueryServiceImplTest {
             assertEquals(2, result.size());
             verify(userFeignClient).getUserInfosByIds(eq(Set.of(1L)));
             verify(clubFeignClient).getClubInfosByIds(eq(Set.of(10L)));
+        }
+    }
+
+    // ========================= 统一聚合后的草稿/审核查询 =========================
+    @Nested
+    @DisplayName("草稿 / 待审核内容查询（同一 Post 表）")
+    class DraftQueryTests {
+
+        @Test
+        @DisplayName("getPostsByUser 必须按 status=PUBLIC 过滤，不能把同表的草稿带出来")
+        void getPostsByUserShouldFilterPublicStatus() {
+            when(postMapper.selectList(any())).thenReturn(List.of());
+
+            List<PostDetailVo> result = postQueryService.getPostsByUser(999L);
+
+            assertTrue(result.isEmpty());
+            verify(postMapper).selectList(any());
+        }
+
+        @Test
+        @DisplayName("getDraftDetail 返回统一 id、DRAFT 状态与 post_resource 中的资源")
+        void getDraftDetailShouldReturnUnifiedView() {
+            Post draft = buildPost(POST_ID, USER_ID, PostStatus.DRAFT);
+            draft.setReviewRemark("驳回原因");
+            when(postMapper.selectOne(any())).thenReturn(draft);
+            when(postResourceMapper.selectByPostIds(List.of(POST_ID)))
+                    .thenReturn(List.of(PostResource.builder().postId(POST_ID).resourcePath("res/u/a.jpg").build()));
+
+            DraftVo vo = postQueryService.getDraftDetail(USER_ID);
+
+            assertNotNull(vo);
+            assertEquals(POST_ID, vo.getDraftId());
+            assertEquals(PostStatus.DRAFT, vo.getStatus());
+            assertEquals("驳回原因", vo.getReviewRemark());
+            assertEquals(List.of("res/u/a.jpg"), vo.getResources());
+            assertNull(vo.getPublishedPostId());
+            verify(postMapper).selectOne(any());
+        }
+
+        @Test
+        @DisplayName("getDraftDetail 没有草稿时返回 null")
+        void getDraftDetailShouldReturnNullWhenAbsent() {
+            when(postMapper.selectOne(any())).thenReturn(null);
+
+            assertNull(postQueryService.getDraftDetail(USER_ID));
+            verifyNoInteractions(postResourceMapper);
+        }
+
+        @Test
+        @DisplayName("claimPendingDraft 跳过已被别人锁定的内容，领取下一条 PENDING")
+        void claimPendingDraftShouldSkipLockedContent() throws Exception {
+            Post first = buildPost(11L, 1L, PostStatus.PENDING);
+            Post second = buildPost(12L, 2L, PostStatus.PENDING);
+            when(postMapper.selectList(any())).thenReturn(List.of(first, second));
+            RLock lock1 = mock(RLock.class);
+            RLock lock2 = mock(RLock.class);
+            when(redissonClient.getLock(anyString())).thenReturn(lock1, lock2);
+            when(lock1.tryLock(anyLong(), anyLong(), any())).thenReturn(false);
+            when(lock2.tryLock(anyLong(), anyLong(), any())).thenReturn(true);
+            when(postResourceMapper.selectByPostIds(List.of(12L))).thenReturn(List.of());
+
+            DraftVo vo = postQueryService.claimPendingDraft(88L);
+
+            assertEquals(12L, vo.getDraftId());
+            assertEquals(PostStatus.PENDING, vo.getStatus());
+            verify(lock1).tryLock(anyLong(), anyLong(), any());
+            verify(lock2).tryLock(anyLong(), anyLong(), any());
+            verify(postResourceMapper).selectByPostIds(List.of(12L));
+        }
+
+        @Test
+        @DisplayName("没有 PENDING 内容时抛 NO_PENDING_DRAFT")
+        void claimPendingDraftShouldThrowWhenNone() {
+            when(postMapper.selectList(any())).thenReturn(List.of());
+
+            BusinessException ex = assertThrows(BusinessException.class,
+                    () -> postQueryService.claimPendingDraft(88L));
+
+            assertEquals(DraftApiStatus.NO_PENDING_DRAFT, ex.getStatus());
+            verifyNoInteractions(redissonClient);
         }
     }
 

@@ -77,8 +77,8 @@ public class PostServiceTest {
     @Disabled
     @Test
     public void createPost() {
-        // 草稿创建与审核发布流程在 com.weave.draft 包内（同一内容服务），
-        // post-service 通过消费草稿发布消息落库，不再直接创建帖子。
+        // 草稿与发布已合并为同一个 Post 聚合（同一张 post 表、同一个 postId、同一个状态机），
+        // 审核通过只做同一行 PENDING→PUBLIC，不再插新帖子；草稿生命周期由 DraftCommandServiceImplTest 覆盖。
     }
 
     static List<Long> ids = new ArrayList<>();

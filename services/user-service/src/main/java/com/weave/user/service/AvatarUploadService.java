@@ -1,25 +1,19 @@
 package com.weave.user.service;
 
-import com.weave.user.model.dto.AvatarPresignDto;
-import com.weave.user.model.vo.AvatarPresignVo;
-
 /**
- * 头像直传服务。
+ * 头像直传确认服务。
  * <p>
- * 流程：presign 生成对象 Key 并签发 PUT URL → 浏览器直传 MinIO →
- * confirm 校验归属/大小/类型后写入 {@code user_info.avatar}。
+ * 签发（presign）已下放到 file-service 的公开接口（{@code POST /api/file/presign}，
+ * {@code purpose=AVATAR}）；本服务只负责确认：把 {@code tmp/} 对象转正、复核类型与大小、
+ * 写入 {@code user_info.avatar} 并删除旧头像。
  */
 public interface AvatarUploadService {
 
     /**
-     * 申请头像上传 URL。
-     */
-    AvatarPresignVo presign(Long userId, AvatarPresignDto dto);
-
-    /**
-     * 确认头像已上传，校验通过后更新用户头像。
+     * 确认头像已上传。
      *
-     * @return 最终对象 Key（即写入 {@code user_info.avatar} 的值）
+     * @param objectName 前端上传后拿到的对象 Key（{@code tmp/{userId}/...} 或已转正的 {@code {userId}/...}）
+     * @return 最终头像对象 Key
      */
     String confirm(Long userId, String objectName);
 }

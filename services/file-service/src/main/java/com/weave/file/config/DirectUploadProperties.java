@@ -11,9 +11,9 @@ import java.util.Set;
 /**
  * 草稿资源直传的**签发侧**配置。
  * <p>
- * 对应前缀：{@code weave.file.direct-upload}。内容服务也绑定同一前缀，但只使用验收侧字段
- * （大小上限、允许类型、key-prefix、retention）：签发上限与验收上限各配一份是为了避免
- * 保存草稿时依赖一次跨服务调用，改配置必须两边同步。
+ * 对应前缀：{@code weave.file.direct-upload}，只属于签发侧。
+ * 内容服务的验收配置在 {@code weave.file.accept}（另一份，必须 ≤ 这里的上限）：
+ * 各配一份是为了让保存草稿时不依赖跨服务调用，改配置必须两边同步。
  */
 @Data
 @Component
@@ -64,11 +64,6 @@ public class DirectUploadProperties {
      * 单文件允许的最大分片数；超过时自动增大分片，硬上限受 S3 语义约束为 10000
      */
     private int maxParts = 1000;
-
-    /**
-     * 对象 Key 前缀，最终格式：{prefix}{userId}/{yyyyMM}/{uuid}.{ext}
-     */
-    private String keyPrefix = "res/";
 
     /**
      * 允许的图片 MIME 类型

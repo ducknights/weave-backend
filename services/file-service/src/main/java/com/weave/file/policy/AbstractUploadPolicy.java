@@ -2,7 +2,6 @@ package com.weave.file.policy;
 
 import com.weave.file.exception.BusinessException;
 import com.weave.file.model.enums.UploadApiStatus;
-import org.springframework.util.StringUtils;
 
 import java.util.Locale;
 import java.util.Map;
@@ -10,7 +9,7 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 上传策略的公共骨架：前缀归一化、MIME 归一化、扩展名映射、归属判定。
+ * 上传策略的公共骨架：MIME 归一化、扩展名映射、类型/大小校验、临时 Key 生成。
  */
 public abstract class AbstractUploadPolicy implements UploadPolicy {
 
@@ -24,11 +23,6 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
      * 配置允许的类型集合
      */
     protected abstract Set<String> allowedTypes();
-
-    /**
-     * 该前缀（保证以 / 结尾）
-     */
-    protected abstract String prefix();
 
     /**
      * 该类型的大小上限（字节）
@@ -64,24 +58,8 @@ public abstract class AbstractUploadPolicy implements UploadPolicy {
     }
 
     @Override
-    public boolean isManagedKey(String objectName) {
-        return objectName != null && objectName.startsWith(prefix());
-    }
-
-    @Override
-    public boolean isOwnedBy(String objectName, Long userId) {
-        return objectName != null && userId != null
-                && objectName.startsWith(prefix() + userId + "/");
-    }
-
-    /**
-     * 归一化前缀：空值回退到调用方给的默认值，并保证以 / 结尾
-     */
-    protected static String normalizePrefix(String prefix, String fallback) {
-        if (!StringUtils.hasText(prefix)) {
-            return fallback;
-        }
-        return prefix.endsWith("/") ? prefix : prefix + "/";
+    public String buildTmpObjectName(Long userId, String contentType) {
+        return ObjectKeys.tmp(userId, newObjectId(), extensionOf(contentType));
     }
 
     /**

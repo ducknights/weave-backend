@@ -1,20 +1,12 @@
 package com.weave.file.policy;
 
-import com.weave.model.model.dto.file.UploadPurpose;
-
 /**
- * 上传策略：一个「用途」对应一套对象 Key 布局、允许类型与大小上限。
+ * 上传策略：一种用途的允许类型、大小上限与预签名有效期。
  * <p>
- * 这是整个上传服务唯一的策略出口——签发侧只有这一份真相。
- * 业务服务保存时的校验是独立的兜底（见内容服务的 DraftUploadValidator），
- * 刻意不回落成「每次都问上传服务」，以免把一次批量校验变成 N 次 RPC。
+ * 对象 Key 不在这里生成，统一由 {@link ObjectKeys} 决定；用途只影响「允许传什么」。
+ * 每种用途有自己的公开签发入口，因此策略不需要再携带用途枚举。
  */
 public interface UploadPolicy {
-
-    /**
-     * 该策略负责的用途
-     */
-    UploadPurpose purpose();
 
     /**
      * 预签名 URL 有效期（秒）
@@ -32,9 +24,14 @@ public interface UploadPolicy {
     boolean supportsMultipart();
 
     /**
-     * 生成对象 Key；类型不在白名单时抛 {@code INVALID_FILE_TYPE}
+     * 单次可申请 URL 的文件数上限
      */
-    String buildObjectName(Long userId, String contentType);
+    int maxFilesPerBatch();
+
+    /**
+     * 生成临时对象 Key；类型不在白名单时抛 {@code INVALID_FILE_TYPE}
+     */
+    String buildTmpObjectName(Long userId, String contentType);
 
     /**
      * 归一化 MIME：去空白、小写、去掉 {@code ;} 之后的参数
@@ -50,14 +47,4 @@ public interface UploadPolicy {
      * 校验类型与大小（size 为客户端声明值，仅用于签发前预检）
      */
     void validateTypeAndSize(String contentType, long size);
-
-    /**
-     * 是否为该用途前缀下的受管 Key
-     */
-    boolean isManagedKey(String objectName);
-
-    /**
-     * 是否属于指定用户（{prefix}{userId}/...）
-     */
-    boolean isOwnedBy(String objectName, Long userId);
 }

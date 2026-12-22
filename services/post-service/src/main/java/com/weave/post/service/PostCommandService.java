@@ -1,18 +1,16 @@
 package com.weave.post.service;
 
 import com.baomidou.mybatisplus.extension.service.IService;
-import com.weave.post.model.dto.DraftPublishMessageDto;
 import com.weave.post.model.dto.PostDto;
 import com.weave.post.model.entity.Post;
 
+/**
+ * 已发布内容的命令侧：编辑、隐藏、恢复、删除与互动。
+ * <p>
+ * 草稿与审核（草稿 CRUD、提交、通过/驳回）在 {@link DraftCommandService}；
+ * 两者共用同一个 Post 聚合与状态机，区别只在受理的状态范围。
+ */
 public interface PostCommandService extends IService<Post> {
-
-    /**
-     * 由草稿审核通过直接创建已发布帖子（进程内调用，与草稿状态变更同一事务）
-     *
-     * @return 新帖子 ID
-     */
-    Long publishFromDraft(DraftPublishMessageDto message);
 
     void updatePost(Long id, Long userId, PostDto postDto);
 

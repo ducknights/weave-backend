@@ -300,11 +300,6 @@ services:
       DB_URL: jdbc:mysql://${DB_HOST}:${DB_PORT}/${USER_DB_NAME}?${DB_PARAMS}
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
-      MINIO_ENDPOINT: http://minio:9000
-      MINIO_PUBLIC_ENDPOINT: ${MINIO_PUBLIC_ENDPOINT}
-      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
-      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      MINIO_BUCKET: ${MINIO_BUCKET}
       JAVA_OPTS: >-
         -Xms128m -Xmx384m -XX:+UseG1GC -XX:MaxMetaspaceSize=192m
     volumes:
@@ -313,7 +308,6 @@ services:
       redis: {condition: service_healthy}
       nacos: {condition: service_healthy}
       rabbitmq: {condition: service_healthy}
-      minio: {condition: service_healthy}
     healthcheck:
       test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/4100' >/dev/null 2>&1 || exit 1"]
       interval: 20s

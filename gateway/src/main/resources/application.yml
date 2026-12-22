@@ -25,18 +25,11 @@ spring:
 
 management:
   endpoints:
-    # 公网入口已经打通，actuator 默认全部关闭。
-    # 原因：原来的 include: "*" 会暴露 /actuator/heapdump —— 那是 JVM 堆快照，
-    # 里面有明文的数据库口令、JWT_SECRET、Redis 密码，任何人直连源站 IP 就能拖走。
-    # 需要排查时临时改成 true，并且只开 health，用完记得改回来。
     enabled-by-default: false
   tracing:
     enabled: true
     sampling:
       probability: 1.0
-    baggage:
-      remote-fields:
-        - X_USER_DETAIL
   zipkin:
     tracing:
       endpoint: http://localhost:9411/api/v2/spans
@@ -54,10 +47,7 @@ weave:
     secret: ${INTERNAL_SECRET} #设置一个密钥用于内部通信认证，防止中间人仿造请求头
   jwt:
     secret: ${JWT_SECRET} #签发与校验访问令牌的密钥
-
-  # 布隆过滤器：网关层挡掉"一定不存在"的资源 ID
-  # 规则用 PathPattern 语法声明，{id} 占位；ID 形状由 BloomResource 校验，
-  # 因此 /api/post/hot 这类静态段会自动放行，不需要维护排除名单。
+    expires: ${EXPIRES:60} #签名有效期（秒）
   # mode: off | shadow | enforce   —— 上线先用 shadow 观察误杀率，存量的预热完成前不会拦截
   bloom:
     enabled: true

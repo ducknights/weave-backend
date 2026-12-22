@@ -118,6 +118,46 @@ public class MinioUtil {
     }
 
     /**
+     * 复制对象（同桶）。
+     * <p>
+     * 用于把 {@code tmp/} 下的临时对象"转正"到正式前缀。S3/MinIO 的 copy 是
+     * 服务端操作，字节不经过本进程，因此大视频也不会占用应用内存或带宽。
+     * <p>
+     * 语义上要求先 copy 成功再删源对象；源对象不存在时抛异常，由调用方判定为"未上传成功"。
+     *
+     * @param sourceObject 源对象 Key
+     * @param targetObject 目标对象 Key
+     */
+    public void copyObject(String sourceObject, String targetObject) {
+        copyObject(minioConfig.getBucket(), sourceObject, targetObject);
+    }
+
+    /**
+     * 复制对象（指定桶）
+     */
+    public void copyObject(String bucketName, String sourceObject, String targetObject) {
+        if (sourceObject == null || sourceObject.isBlank()
+                || targetObject == null || targetObject.isBlank()) {
+            throw new IllegalArgumentException("源/目标对象 Key 不能为空");
+        }
+        try {
+            minioClient.copyObject(
+                    CopyObjectArgs.builder()
+                            .bucket(bucketName)
+                            .object(targetObject)
+                            .source(CopySource.builder()
+                                    .bucket(bucketName)
+                                    .object(sourceObject)
+                                    .build())
+                            .build());
+            log.info("对象复制成功：[{}] -> [{}]", sourceObject, targetObject);
+        } catch (Exception e) {
+            log.error("对象复制失败：[{}] -> [{}]", sourceObject, targetObject, e);
+            throw new RuntimeException("对象复制失败：" + e.getMessage(), e);
+        }
+    }
+
+    /**
      * 获取文件元信息
      *
      * @return 对象不存在时返回 {@code null}

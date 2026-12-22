@@ -1,25 +1,18 @@
 package com.weave.user.service.impl;
 
-import com.weave.minio.util.MinioUtil;
-import com.weave.model.model.dto.UserBriefDto;
-import com.weave.model.model.dto.file.FilePresignItem;
-import com.weave.model.model.dto.file.FilePresignRequest;
-import com.weave.user.config.AvatarUploadProperties;
+import com.weave.model.model.dto.file.FilePromoteItem;
+import com.weave.model.model.dto.file.FilePromoteRequest;
 import com.weave.user.exception.BusinessException;
 import com.weave.user.feign.UploadFeignClient;
-import com.weave.user.model.dto.AvatarPresignDto;
 import com.weave.user.model.dto.UpdateUserInfoDto;
 import com.weave.user.model.eunms.UserApiStatus;
-import com.weave.user.model.vo.AvatarPresignVo;
 import com.weave.user.service.UserInfoService;
-import feign.FeignException;
-import io.minio.StatObjectResponse;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,154 +23,103 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+@DisplayName("头像确认：tmp/ 转正后写入 user_info.avatar")
 class AvatarUploadServiceImplTest {
 
-    private MinioUtil minioUtil;
+    private static final Long USER_ID = 1L;
+    private static final String TMP = "tmp/1/new.jpg";
+    private static final String FINAL = "1/new.jpg";
+
     private UserInfoService userInfoService;
-    private AvatarUploadProperties properties;
     private UploadFeignClient uploadFeignClient;
     private AvatarUploadServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        minioUtil = mock(MinioUtil.class);
         userInfoService = mock(UserInfoService.class);
         uploadFeignClient = mock(UploadFeignClient.class);
-        properties = new AvatarUploadProperties();
-        service = new AvatarUploadServiceImpl(minioUtil, userInfoService, properties, uploadFeignClient);
+        service = new AvatarUploadServiceImpl(userInfoService, uploadFeignClient);
     }
 
     @Test
-    void presignShouldDelegateToUploadService() {
-        when(uploadFeignClient.presign(any(FilePresignRequest.class))).thenReturn(List.of(
-                new FilePresignItem("avatar/1001/abc.png", "http://localhost:9000/avatar-upload",
-                        Map.of("Content-Type", "image/png"), 300)));
+    @DisplayName("tmp/ Key：先转正再写入正式 Key")
+    void confirmPromotesTmpKey() {
+        when(uploadFeignClient.promote(any(FilePromoteRequest.class)))
+                .thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
 
-        AvatarPresignVo vo = service.presign(1001L, image("a.png", 1024L));
+        String path = service.confirm(USER_ID, TMP);
 
-        assertEquals("avatar/1001/abc.png", vo.getObjectName());
-        assertEquals("PUT", vo.getMethod());
-        assertEquals("image/png", vo.getHeaders().get("Content-Type"));
-        assertEquals("http://localhost:9000/avatar-upload", vo.getUploadUrl());
-        assertEquals(300, vo.getExpiresIn());
+        assertEquals(FINAL, path);
+        ArgumentCaptor<FilePromoteRequest> promoteCaptor = ArgumentCaptor.forClass(FilePromoteRequest.class);
+        verify(uploadFeignClient).promote(promoteCaptor.capture());
+        assertEquals(USER_ID, promoteCaptor.getValue().userId());
+        assertEquals(List.of(TMP), promoteCaptor.getValue().objectNames());
 
-        ArgumentCaptor<FilePresignRequest> captor = ArgumentCaptor.forClass(FilePresignRequest.class);
-        verify(uploadFeignClient).presign(captor.capture());
-        assertEquals(1001L, captor.getValue().userId());
-        assertEquals(List.of("image/png"), captor.getValue().contentTypes());
+        ArgumentCaptor<UpdateUserInfoDto> updateCaptor = ArgumentCaptor.forClass(UpdateUserInfoDto.class);
+        verify(userInfoService).updateUser(updateCaptor.capture());
+        assertEquals(FINAL, updateCaptor.getValue().getAvatar());
     }
 
     @Test
-    void presignShouldRejectUnsupportedType() {
-        AvatarPresignDto dto = new AvatarPresignDto();
-        dto.setContentType("image/svg+xml");
-        dto.setSize(1024L);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.presign(1L, dto));
-        assertEquals(UserApiStatus.AVATAR_FORMAT_ERROR, ex.getStatus());
+    @DisplayName("已是正式 Key：不再转正（重复确认幂等）")
+    void confirmAcceptsFinalKeyWithoutPromote() {
+        assertEquals(FINAL, service.confirm(USER_ID, FINAL));
         verifyNoInteractions(uploadFeignClient);
     }
 
     @Test
-    void presignShouldRejectOversize() {
+    @DisplayName("别人的 tmp/ Key 拒绝，不发起转正")
+    void confirmRejectsOtherUsersTmpKey() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.presign(1L, image("a.jpg", 3L * 1024 * 1024)));
-        assertEquals(UserApiStatus.AVATAR_SIZE_TOO_LARGE, ex.getStatus());
+                () -> service.confirm(USER_ID, "tmp/2/a.jpg"));
+        assertEquals(UserApiStatus.NOT_OWNER, ex.getStatus());
         verifyNoInteractions(uploadFeignClient);
     }
 
     @Test
-    void presignShouldRejectWhenDisabled() {
-        properties.setEnabled(false);
-
+    @DisplayName("别人的正式 Key 拒绝")
+    void confirmRejectsOtherUsersFinalKey() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.presign(1L, image("a.jpg", 1024L)));
-        assertEquals(UserApiStatus.AVATAR_UPLOAD_DISABLED, ex.getStatus());
-        verifyNoInteractions(uploadFeignClient);
-    }
-
-    @Test
-    void presignShouldMapRemoteFailureToUnavailable() {
-        FeignException serverError = mock(FeignException.class);
-        when(serverError.status()).thenReturn(500);
-        when(uploadFeignClient.presign(any(FilePresignRequest.class))).thenThrow(serverError);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.presign(1L, image("a.jpg", 1024L)));
-        assertEquals(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE, ex.getStatus());
-    }
-
-    @Test
-    void confirmShouldRejectAnotherUsersKey() {
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(2L, "avatar/1/a.jpg"));
+                () -> service.confirm(USER_ID, "2/a.jpg"));
         assertEquals(UserApiStatus.NOT_OWNER, ex.getStatus());
     }
 
     @Test
-    void confirmShouldRejectMissingObject() {
-        when(minioUtil.statObject("avatar/1/a.jpg")).thenReturn(null);
+    @DisplayName("转正失败（临时对象不存在）映射为 AVATAR_NOT_UPLOADED")
+    void confirmMapsPromoteFailure() {
+        when(uploadFeignClient.promote(any()))
+                .thenReturn(List.of(FilePromoteItem.failure(TMP, 404, "文件不存在或尚未上传完成")));
 
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(1L, "avatar/1/a.jpg"));
+                () -> service.confirm(USER_ID, TMP));
         assertEquals(UserApiStatus.AVATAR_NOT_UPLOADED, ex.getStatus());
-    }
-
-    @Test
-    void confirmShouldUpdateAvatarAndRemovePrevious() {
-        StatObjectResponse stat = mock(StatObjectResponse.class);
-        when(stat.size()).thenReturn(2048L);
-        when(stat.contentType()).thenReturn("image/jpeg");
-        when(minioUtil.statObject("avatar/1/new.jpg")).thenReturn(stat);
-        when(minioUtil.deleteFile("avatar/1/old.jpg")).thenReturn(true);
-        when(userInfoService.getUserBriefDtoById(1L))
-                .thenReturn(UserBriefDto.builder().id(1L).avatar("avatar/1/old.jpg").build());
-
-        String path = service.confirm(1L, "avatar/1/new.jpg");
-
-        assertEquals("avatar/1/new.jpg", path);
-        ArgumentCaptor<UpdateUserInfoDto> captor = ArgumentCaptor.forClass(UpdateUserInfoDto.class);
-        verify(userInfoService).updateUser(captor.capture());
-        assertEquals(1L, captor.getValue().getId());
-        assertEquals("avatar/1/new.jpg", captor.getValue().getAvatar());
-        verify(minioUtil).deleteFile("avatar/1/old.jpg");
-    }
-
-    @Test
-    void confirmShouldKeepLegacyAvatar() {
-        StatObjectResponse stat = mock(StatObjectResponse.class);
-        when(stat.size()).thenReturn(2048L);
-        when(stat.contentType()).thenReturn("image/jpeg");
-        when(minioUtil.statObject("avatar/1/new.jpg")).thenReturn(stat);
-        when(userInfoService.getUserBriefDtoById(1L))
-                .thenReturn(UserBriefDto.builder().id(1L).avatar("legacy-uuid.jpg").build());
-
-        service.confirm(1L, "avatar/1/new.jpg");
-
-        // 历史头像不在本用户前缀下，不删除
-        verify(minioUtil, never()).deleteFile("legacy-uuid.jpg");
-    }
-
-    @Test
-    void confirmShouldDeleteObjectWhenSizeInvalid() {
-        StatObjectResponse stat = mock(StatObjectResponse.class);
-        when(stat.size()).thenReturn(5L * 1024 * 1024);
-        when(stat.contentType()).thenReturn("image/jpeg");
-        when(minioUtil.statObject("avatar/1/big.jpg")).thenReturn(stat);
-
-        BusinessException ex = assertThrows(BusinessException.class,
-                () -> service.confirm(1L, "avatar/1/big.jpg"));
-
-        assertEquals(UserApiStatus.AVATAR_SIZE_TOO_LARGE, ex.getStatus());
-        verify(minioUtil).deleteFile("avatar/1/big.jpg");
         verify(userInfoService, never()).updateUser(any());
     }
 
-    private AvatarPresignDto image(String name, long size) {
-        AvatarPresignDto dto = new AvatarPresignDto();
-        dto.setContentType(name.endsWith(".png") ? "image/png" : "image/jpeg");
-        dto.setSize(size);
-        return dto;
+    @Test
+    @DisplayName("file-service 不可用 → AVATAR_UPLOAD_UNAVAILABLE，不写库")
+    void confirmMapsServiceFailure() {
+        when(uploadFeignClient.promote(any())).thenThrow(new RuntimeException("timeout"));
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirm(USER_ID, TMP));
+        assertEquals(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE, ex.getStatus());
+        verify(userInfoService, never()).updateUser(any());
+    }
+
+    @Test
+    @DisplayName("路径穿越被拒")
+    void confirmRejectsPathTraversal() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirm(USER_ID, "tmp/1/../2/a.jpg"));
+        assertEquals(UserApiStatus.INVALID_PARAM, ex.getStatus());
+    }
+
+    @Test
+    @DisplayName("未登录被拒")
+    void confirmRejectsAnonymous() {
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirm(null, TMP));
+        assertEquals(UserApiStatus.UNAUTHORIZED, ex.getStatus());
     }
 }

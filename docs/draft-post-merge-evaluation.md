@@ -2,6 +2,7 @@
 
 > **实施状态（后续更新）**：本评估推荐的 **B 方案（合并 + 单库 + 去 saga）已落地**，并与「上传控制面独立为 file-service」一起完成。
 > 实施记录见 [file-service.md](file-service.md)，建库脚本见 [sql/content-single-db.sql](sql/content-single-db.sql)；本文保留为当时的评估结论。
+> **口径修正（2026-12-20）**：这一轮只完成了**进程 / 单库 / 去 saga**；草稿与帖子仍是两个实体、两张表、两套状态机，不叫“领域合并完成”。真正的单 `Post` 聚合 / 单表 / 单 ID / 单状态机已在 [post-content-merge-plan.md](post-content-merge-plan.md) 落地（旧表迁移见 [sql/post-content-merge.sql](sql/post-content-merge.sql)）。
 
 > 评估对象：`services/draft-service`（草稿-审核-发布链路）与 `services/post-service`（已发布帖子读写与互动）
 > 评估方式：静态代码走查 + 配置/依赖对比 + 网关路由核对 + 前端契约核对 + **本地 MySQL 实际库结构探查**；未做运行时启动验证

@@ -115,11 +115,6 @@
             <groupId>org.example</groupId>
             <artifactId>security-spring-boot-starter</artifactId>
         </dependency>
-        <!-- 头像 confirm 用 MinioUtil.statObject 复核（读 URL 已迁到 file-service） -->
-        <dependency>
-            <groupId>org.example</groupId>
-            <artifactId>minio-spring-boot-starter</artifactId>
-        </dependency>
         <dependency>
             <groupId>net.coobird</groupId>
             <artifactId>thumbnailator</artifactId>

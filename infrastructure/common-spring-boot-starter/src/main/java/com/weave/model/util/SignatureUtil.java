@@ -10,13 +10,27 @@ import java.nio.charset.StandardCharsets;
 
 public class SignatureUtil {
 
+    /**
+     * 签名内容与时间戳之间的分隔符，避免直接拼接产生歧义
+     */
+    private static final String TIMESTAMP_SEPARATOR = "|";
+
+    /**
+     * 内部密钥，用于生成和校验签名
+     */
     @Value("${weave.internal.secret}")
     private String internalSecret;
 
     /**
+     * 签名有效期（秒），签名生成后超过该时长即视为过期
+     */
+    @Value("${weave.jwt.expires:60}")
+    private long expires;
+
+    /**
      * 生成签名
      */
-    public String calculateHmac(String data) {
+    public String calculateHmac(String data, long timestamp) {
         try {
             // 1. 获取 HmacSHA256 算法的 Mac 实例
             Mac mac = Mac.getInstance(HmacAlgorithms.HMAC_SHA_256.getName());
@@ -26,7 +40,7 @@ public class SignatureUtil {
             mac.init(secretKeySpec);
 
             // 3. 计算签名并转换为十六进制字符串
-            byte[] hmacBytes = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+            byte[] hmacBytes = mac.doFinal((data + TIMESTAMP_SEPARATOR + timestamp).getBytes(StandardCharsets.UTF_8));
             return Hex.encodeHexString(hmacBytes);
 
         } catch (Exception e) {
@@ -37,10 +51,21 @@ public class SignatureUtil {
     /**
      * 校验签名
      */
-    public boolean verifyHmac(String data, String signature) {
-        // 1. 计算签名
-        String calculatedSignature = calculateHmac(data);
-        // 2. 比较签名
-        return calculatedSignature.equals(signature);
+    public boolean verifyHmac(String data, String signature, String timestamp) {
+        if (signature == null || timestamp == null) {
+            return false;
+        }
+        long signTimestamp;
+        try {
+            signTimestamp = Long.parseLong(timestamp);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+        // 1. 校验签名是否已过期
+        if (System.currentTimeMillis() > signTimestamp + expires * 1000) {
+            return false;
+        }
+        // 2. 用同一个时间戳重新计算签名并比较
+        return calculateHmac(data, signTimestamp).equals(signature);
     }
 }

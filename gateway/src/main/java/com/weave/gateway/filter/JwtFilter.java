@@ -56,8 +56,10 @@ public class JwtFilter implements GlobalFilter {
                 String userId = String.valueOf(userDetails.getUserId());
                 String rolesJson = toJson(userDetails.getRoles());
                 String authoritiesJson = toJson(userDetails.getAuthorities());
-                // 签名
-                String signature = signatureUtil.calculateHmac(userId + rolesJson + authoritiesJson);
+
+                // 获取当前时间戳，参与签名
+                long timestamp = System.currentTimeMillis();
+                String signature = signatureUtil.calculateHmac(userId + rolesJson + authoritiesJson, timestamp);
                 ServerHttpRequest mutatedRequest = request.mutate()
                         .headers(headers -> {
                             headers.remove(Header.AUTHORIZATION);
@@ -65,6 +67,7 @@ public class JwtFilter implements GlobalFilter {
                             headers.set(Header.X_USER_ROLES, rolesJson);
                             headers.set(Header.X_USER_AUTHORITIES, authoritiesJson);
                             headers.set(Header.X_SIGNATURE, signature);
+                            headers.set(Header.X_SIGN_TIMESTAMP, String.valueOf(timestamp));
                         })
                         .build();
                 exchange = exchange.mutate().request(mutatedRequest).build();

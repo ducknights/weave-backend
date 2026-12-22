@@ -26,11 +26,9 @@ public class JwtUtil {
 
     private SecretKey secretKey;
     /**
-     * Claims 里除了业务字段（userId/roles/authorities）还一定有 JWT 的注册声明。
-     * 默认的 FAIL_ON_UNKNOWN_PROPERTIES 会因此抛错，所以这里必须关掉"未知字段报错"。
+     * 关掉"未知字段报错"
      */
-    private final ObjectMapper objectMapper = new ObjectMapper()
-            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+    private final ObjectMapper objectMapper = new ObjectMapper().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
     private JwtParser jwtParser;
 
     @PostConstruct

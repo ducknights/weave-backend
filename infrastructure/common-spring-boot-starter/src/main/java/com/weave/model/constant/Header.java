@@ -11,6 +11,8 @@ public class Header {
     public static final String RESET_PASSWORD = "Reset-Password";
     // 签名请求头
     public static final String X_SIGNATURE = "X-Signature";
+    // 签名时间戳请求头（毫秒）
+    public static final String X_SIGN_TIMESTAMP = "X-Sign-Timestamp";
     // 用户ID请求头
     public static final String X_USER_ID = "X-User-Id";
     // 用户角色请求头

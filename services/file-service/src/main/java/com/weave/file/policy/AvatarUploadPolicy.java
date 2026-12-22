@@ -1,6 +1,5 @@
 package com.weave.file.policy;
 
-import com.weave.model.model.dto.file.UploadPurpose;
 import com.weave.file.config.AvatarUploadProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -10,9 +9,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 头像对象 Key 与类型/大小策略。
+ * 头像的类型/大小与有效期策略；只支持单次 PUT。
  * <p>
- * Key 形状 {@code {prefix}{userId}/{uuid}.{ext}}，不带月份段；只支持单次 PUT。
+ * Key 布局与其他用途一致（{@code {userId}/{uuid}.{ext}}，临时加 {@code tmp/}），
+ * 头像不再单独占用 {@code avatar/} 前缀。
  */
 @Component
 @RequiredArgsConstructor
@@ -30,12 +30,6 @@ public class AvatarUploadPolicy extends AbstractUploadPolicy {
     );
 
     private final AvatarUploadProperties properties;
-
-    @Override
-    public UploadPurpose purpose() {
-        return UploadPurpose.AVATAR;
-    }
-
     @Override
     public boolean enabled() {
         return properties.isEnabled();
@@ -44,6 +38,11 @@ public class AvatarUploadPolicy extends AbstractUploadPolicy {
     @Override
     public boolean supportsMultipart() {
         return false;
+    }
+
+    @Override
+    public int maxFilesPerBatch() {
+        return 1;
     }
 
     @Override
@@ -60,12 +59,6 @@ public class AvatarUploadPolicy extends AbstractUploadPolicy {
     }
 
     @Override
-    public String buildObjectName(Long userId, String contentType) {
-        String extension = extensionOf(contentType);
-        return prefix() + userId + "/" + newObjectId() + "." + extension;
-    }
-
-    @Override
     protected Map<String, String> extensions() {
         return EXTENSIONS;
     }
@@ -73,11 +66,6 @@ public class AvatarUploadPolicy extends AbstractUploadPolicy {
     @Override
     protected Set<String> allowedTypes() {
         return properties.getAllowedTypes() == null ? Set.of() : properties.getAllowedTypes();
-    }
-
-    @Override
-    protected String prefix() {
-        return normalizePrefix(properties.getKeyPrefix(), "avatar/");
     }
 
     @Override
