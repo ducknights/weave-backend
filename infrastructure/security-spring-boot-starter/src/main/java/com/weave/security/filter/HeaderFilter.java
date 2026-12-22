@@ -37,9 +37,11 @@ public class HeaderFilter extends OncePerRequestFilter {
         String rolesStr = request.getHeader(Header.X_USER_ROLES);
         String authoritiesStr = request.getHeader(Header.X_USER_AUTHORITIES);
         String signature = request.getHeader(Header.X_SIGNATURE);
+        String signTimestamp = request.getHeader(Header.X_SIGN_TIMESTAMP);
 
-        // 验签
-        if (areParamsValid(userIdStr, rolesStr, authoritiesStr, signature) && signatureUtil.verifyHmac(userIdStr + rolesStr + authoritiesStr, signature)) {
+        // 验签 以及 过期校验
+        if (areParamsValid(userIdStr, rolesStr, authoritiesStr, signature, signTimestamp)
+                && signatureUtil.verifyHmac(userIdStr + rolesStr + authoritiesStr, signature, signTimestamp)) {
             try {
                 Long userId = Long.valueOf(userIdStr);
                 List<String> roles = parseListHeader(rolesStr);
