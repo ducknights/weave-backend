@@ -45,44 +45,49 @@ public class JwtFilter implements GlobalFilter {
         String path = request.getPath().value();
         HttpMethod httpMethod = request.getMethod();
         String jwt = request.getHeaders().getFirst(Header.AUTHORIZATION);
+        boolean whitelisted = isWhitelist(path, httpMethod);
 
-        // 1：尝试从请求头中提取并解析Token
-        if (jwt != null && jwt.startsWith(Header.BEARER)){
-            // 去掉Bearer前缀
-            String token = jwt.substring(Header.BEARER.length());
-            try {
-                // 从 JWT 解析出用户详情对象，按字段拆成多个内部 header
-                UserDetailDto userDetails = jwtUtil.getUserDetailFromJWT(token);
-                String userId = String.valueOf(userDetails.getUserId());
-                String rolesJson = toJson(userDetails.getRoles());
-                String authoritiesJson = toJson(userDetails.getAuthorities());
-
-                // 获取当前时间戳，参与签名
-                long timestamp = System.currentTimeMillis();
-                String signature = signatureUtil.calculateHmac(userId + rolesJson + authoritiesJson, timestamp);
-                ServerHttpRequest mutatedRequest = request.mutate()
-                        .headers(headers -> {
-                            headers.remove(Header.AUTHORIZATION);
-                            headers.set(Header.X_USER_ID, userId);
-                            headers.set(Header.X_USER_ROLES, rolesJson);
-                            headers.set(Header.X_USER_AUTHORITIES, authoritiesJson);
-                            headers.set(Header.X_SIGNATURE, signature);
-                            headers.set(Header.X_SIGN_TIMESTAMP, String.valueOf(timestamp));
-                        })
-                        .build();
-                exchange = exchange.mutate().request(mutatedRequest).build();
-            } catch (Exception e) {
-                throw new BusinessException(GatewayStatus.TOKEN_INVALID);
+        // 1：没有凭证时只放行白名单，其余请求一律要求登录
+        if (jwt == null) {
+            if (!whitelisted) {
+                throw new BusinessException(GatewayStatus.NO_TOKEN);
             }
+            return chain.filter(exchange);
         }
 
-        // 2: 检查请求是否在白名单中
-        if (!isWhitelist(path, httpMethod) && jwt == null) {
-            // 不在白名单，且无Token
-            throw new BusinessException(GatewayStatus.NO_TOKEN);
+        // 2：只要携带了凭证，就必须是 Bearer 格式；不能静默跳过解析
+        if (!jwt.startsWith(Header.BEARER)) {
+            throw new BusinessException(GatewayStatus.TOKEN_INVALID);
         }
 
-        // 3: 把请求向下传递
+        // 3：去掉 Bearer 前缀并解析 JWT
+        String token = jwt.substring(Header.BEARER.length());
+        try {
+            // 从 JWT 解析出用户详情对象，按字段拆成多个内部 header
+            UserDetailDto userDetails = jwtUtil.getUserDetailFromJWT(token);
+            String userId = String.valueOf(userDetails.getUserId());
+            String rolesJson = toJson(userDetails.getRoles());
+            String authoritiesJson = toJson(userDetails.getAuthorities());
+
+            // 获取当前时间戳，参与签名
+            long timestamp = System.currentTimeMillis();
+            String signature = signatureUtil.calculateHmac(userId + rolesJson + authoritiesJson, timestamp);
+            ServerHttpRequest mutatedRequest = request.mutate()
+                    .headers(headers -> {
+                        headers.remove(Header.AUTHORIZATION);
+                        headers.set(Header.X_USER_ID, userId);
+                        headers.set(Header.X_USER_ROLES, rolesJson);
+                        headers.set(Header.X_USER_AUTHORITIES, authoritiesJson);
+                        headers.set(Header.X_SIGNATURE, signature);
+                        headers.set(Header.X_SIGN_TIMESTAMP, String.valueOf(timestamp));
+                    })
+                    .build();
+            exchange = exchange.mutate().request(mutatedRequest).build();
+        } catch (Exception e) {
+            throw new BusinessException(GatewayStatus.TOKEN_INVALID);
+        }
+
+        // 4：把请求向下传递
         return chain.filter(exchange);
     }
 
