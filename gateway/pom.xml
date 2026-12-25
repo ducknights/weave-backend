@@ -84,6 +84,13 @@
             <groupId>org.example</groupId>
             <artifactId>common-spring-boot-starter</artifactId>
         </dependency>
+
+        <!-- 测试 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
 </project>
