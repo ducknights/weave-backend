@@ -37,7 +37,7 @@
 - **签发阶段不写任何表**：file-service 保持无状态；
 - **转正是确定性的**：正式 Key = 临时 Key 去掉 `tmp/`，所以重复确认幂等；
 - **先 copy 后删 tmp**：copy 失败时 tmp 保持原样，重试仍可成功；
-- **批内并行**：一次保存的多个对象在 file-service 内并发复制（固定 8 线程上限，顺序与请求一致）；
+- **批内并行**：一次保存的多个对象在 file-service 内并发复制（并发数可配置，默认 8，顺序与请求一致）；
   单个对象不走线程池，直接在调用线程完成，省掉编排开销；
 - **业务服务零上传配置**：不签发、不复核、不登记、不清理，只做一次转正调用。
 
@@ -53,7 +53,8 @@
 - **Key 里不出现业务前缀**（没有 `res/`、`avatar/`，也没有月份段）：对象存储不需要人可读的分层，
   用户维度用第一段 `userId` 分段已经足够。用途只影响允许的类型/大小，以及由哪个业务服务确认。
 - 映射规则是"去掉 `tmp/`"，因此临时 Key 里已经包含了未来正式 Key 的全部信息，
-  **不需要额外查表或再次签发**；归属校验统一是 `tmp/{userId}/`。
+  **不需要额外查表或再次签发**；临时 Key 归属校验是 `tmp/{userId}/`，已转正的正式 Key 在
+  `{userId}/` 命名空间下幂等通过。
 - 之所以不用 `draft/{bizId}/...`：`draftId` 在保存那一刻才生成，重试/回滚后 ID 会变，
   确定性映射就不成立了；而且 `draft/{bizId}` 里没有 `userId`，归属校验只能回查库。
 
@@ -78,22 +79,30 @@
 
 ### 3.2 内部转正（服务间）
 
-`POST /internal/file/promote`，需 `X-Internal-Secret`，返回裸 DTO：
+`POST /internal/file/promote`，请求体是待确认的 Key 数组，返回裸 DTO：
 
 ```json
 // 请求
-{ "userId": 1001, "objectNames": ["tmp/1001/abc.jpg"] }
+["tmp/1001/abc.jpg", "1001/existing.jpg"]
 // 响应（逐项结果，单项失败不影响其它项）
 [ { "tmpObjectName": "tmp/1001/abc.jpg",
-    "objectName": "1001/abc.jpg", "code": 200, "error": null } ]
+    "finalObjectName": "1001/abc.jpg", "code": 200 },
+  { "tmpObjectName": "1001/existing.jpg",
+    "finalObjectName": "1001/existing.jpg", "code": 200 } ]
 ```
+
+请求体不再传 `userId`，也不再使用 `X-Internal-Secret`。业务服务调用 file-service 时，
+common-starter 的公共 `FeignRequestInterceptor` 只从当前入站请求复制 gateway `JwtFilter`
+写入的五个签名身份头：`X-User-Id`、`X-User-Roles`、`X-User-Authorities`、`X-Signature`、
+`X-Sign-Timestamp`。file-service 的 `HeaderFilter` 验签后得到当前登录用户，`/internal/file/promote`
+要求已认证；未登录或签名无效的请求会被拒绝，不能借用或伪造他人的 Key。
 
 失败码语义（`code`）：
 
 | code | 含义 | 调用方映射 |
 | --- | --- | --- |
-| 400 | Key 不合法（非 tmp/ 前缀、路径穿越） | `FILE_PATH_INVALID` / `AVATAR_FORMAT_ERROR` |
-| 403 | 不是本用户的 tmp/ Key | `FILE_ACCESS_DENIED` / `NOT_OWNER` |
+| 400 | Key 不合法（空白、路径穿越） | `FILE_PATH_INVALID` / `AVATAR_FORMAT_ERROR` |
+| 403 | 不是当前用户命名空间下的 Key | `FILE_ACCESS_DENIED` / `NOT_OWNER` |
 | 404 | 临时对象不存在（没传成功或已被生命周期清理） | `FILE_NOT_FOUND` / `AVATAR_NOT_UPLOADED` |
 | 500/其它 | 存储异常 | `UPLOAD_SERVICE_UNAVAILABLE` |
 
@@ -101,7 +110,7 @@
 
 | 服务 | 接口 | 行为 |
 | --- | --- | --- |
-| 内容服务 | `POST /api/draft`、`PUT /api/draft/{id}` | 先 `resolve`（转正 + 校验 + 登记 PENDING），再本地事务写 `post_resource` 并 `markReferenced` |
+| 内容服务 | `POST /api/draft`、`PUT /api/draft/{id}` | 先在事务外 `resolve` 转正为正式 Key，再本地事务写 `post_resource` |
 | 用户服务 | `POST /api/user/avatar/confirm` | 转正 → 写 `users.avatar`（不碰对象存储、不删旧头像） |
 
 - 草稿接口的请求体仍是 `{title, content, clubId, resourcesPath|resPath}`；`resourcesPath`/`resPath`

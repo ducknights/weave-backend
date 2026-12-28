@@ -4,7 +4,6 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.weave.model.constant.NotificationType;
 import com.weave.model.model.dto.NotificationMessageDto;
 import com.weave.model.model.dto.file.FilePromoteItem;
-import com.weave.model.model.dto.file.FilePromoteRequest;
 import com.weave.model.util.AfterCommit;
 import com.weave.model.util.CacheKeyUtil;
 import com.weave.post.exception.BusinessException;
@@ -31,21 +30,10 @@ import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 /**
  * 草稿与审核命令实现。
- * <p>
- * <b>类上没有 {@code @Transactional}</b>：{@link #resolve} 要在事务外做对象存储复制，
- * 只有落库方法各自通过代理开启事务。如果沿用类级注解，转正就会被包进数据库事务里。
- * <p>
- * 资源转正与归属校验也在这里（原独立的一方法服务），因为它只服务于草稿的保存/更新，
- * 拆成单独 Bean 只会多一层跳转。
  */
 @Log4j2
 @Service
@@ -54,8 +42,6 @@ public class DraftCommandServiceImpl implements DraftCommandService {
 
     /** 草稿领取锁的前缀：锁存在即表示该内容已被审核员领取 */
     private static final String CLAIM_LOCK_PREFIX = "draft:claim:";
-
-    private static final String TMP_PREFIX = "tmp/";
 
     /**
      * 占用“每个用户只能有一篇草稿”名额的状态。
@@ -80,31 +66,28 @@ public class DraftCommandServiceImpl implements DraftCommandService {
     private final MQUtil mqUtil;
     private final RedissonClient redissonClient;
 
-    // ==================== 资源转正（事务外） ====================
-
+    /**
+     * 解析文件路径，将临时路径转为正式路径。
+     */
     @Override
     public List<String> resolve(Long userId, List<String> objectNames) {
-        List<String> keys = normalizeResources(objectNames);
-        if (keys.isEmpty()) {
-            return List.of();
-        }
         if (userId == null) {
             throw new BusinessException(DraftApiStatus.UNAUTHORIZED);
         }
-
-        List<String> tmpKeys = new ArrayList<>();
-        for (String key : keys) {
-            requireUnderUser(key, userId);
-            if (isTmp(key)) {
-                tmpKeys.add(key);
-            }
+        if (CollectionUtils.isEmpty(objectNames)) {
+            return List.of();
         }
-
-        Map<String, String> promoted = tmpKeys.isEmpty() ? Map.of() : promote(userId, tmpKeys);
-
+        List<String> keys = objectNames.stream()
+                .filter(StringUtils::hasText)
+                .toList();
+        if (keys.isEmpty()) {
+            return List.of();
+        }
+        Map<String, String> promoted = promote(userId, keys);
         List<String> result = new ArrayList<>(keys.size());
         for (String key : keys) {
-            result.add(isTmp(key) ? promoted.get(key) : key);
+            String finalKey = promoted.get(key);
+            result.add(finalKey != null ? finalKey : key);
         }
         return result;
     }
@@ -112,29 +95,27 @@ public class DraftCommandServiceImpl implements DraftCommandService {
     /**
      * 调 file-service 转正；任何一项失败都让本次保存失败（宁可让用户重传，也不写半个引用）。
      */
-    private Map<String, String> promote(Long userId, List<String> tmpKeys) {
+    private Map<String, String> promote(Long userId, List<String> keys) {
         List<FilePromoteItem> items;
         try {
-            items = uploadFeignClient.promote(new FilePromoteRequest(userId, tmpKeys));
+            items = uploadFeignClient.promote(keys);
         } catch (BusinessException e) {
             throw e;
         } catch (RuntimeException e) {
-            log.error("调用 file-service 转正失败: userId={}, keys={}", userId, tmpKeys, e);
+            log.error("调用 file-service 转正失败: userId={}, keys={}", userId, keys, e);
             throw new BusinessException(DraftApiStatus.UPLOAD_SERVICE_UNAVAILABLE);
         }
-        if (items == null || items.size() != tmpKeys.size()) {
-            log.error("file-service 转正返回数量不匹配: 期望={}, 实际={}",
-                    tmpKeys.size(), items == null ? 0 : items.size());
+        if (items == null || items.size() != keys.size()) {
+            log.error("file-service 转正返回数量不匹配: 期望={}, 实际={}", keys.size(), items == null ? 0 : items.size());
             throw new BusinessException(DraftApiStatus.UPLOAD_SERVICE_UNAVAILABLE);
         }
         Map<String, String> mapping = new LinkedHashMap<>(items.size());
         for (FilePromoteItem item : items) {
-            if (!item.succeeded()) {
-                log.warn("转正失败: tmp={}, code={}, error={}",
-                        item.tmpObjectName(), item.code(), item.error());
+            if (item == null || !item.succeeded()) {
+                log.warn("转正失败: result={}", item);
                 throw mapPromoteFailure(item);
             }
-            mapping.put(item.tmpObjectName(), item.objectName());
+            mapping.put(item.tmpObjectName(), item.finalObjectName());
         }
         return mapping;
     }
@@ -143,29 +124,16 @@ public class DraftCommandServiceImpl implements DraftCommandService {
      * 把 file-service 的失败码映射成草稿侧错误码（对前端语义保持一致）
      */
     private BusinessException mapPromoteFailure(FilePromoteItem item) {
-        return switch (item.code()) {
-            case 404 -> new BusinessException(DraftApiStatus.FILE_NOT_FOUND);
-            case 403 -> new BusinessException(DraftApiStatus.FILE_ACCESS_DENIED);
+        Integer code = item == null ? null : item.code();
+        if (code == null) {
+            return new BusinessException(DraftApiStatus.UPLOAD_SERVICE_UNAVAILABLE);
+        }
+        return switch (code) {
             case 400 -> new BusinessException(DraftApiStatus.FILE_PATH_INVALID);
+            case 403 -> new BusinessException(DraftApiStatus.FILE_ACCESS_DENIED);
+            case 404 -> new BusinessException(DraftApiStatus.FILE_NOT_FOUND);
             default -> new BusinessException(DraftApiStatus.UPLOAD_SERVICE_UNAVAILABLE);
         };
-    }
-
-    /**
-     * Key 必须落在当前用户自己的命名空间下（{@code tmp/{userId}/...} 或 {@code {userId}/...}）
-     */
-    private void requireUnderUser(String key, Long userId) {
-        if (key.contains("..")) {
-            throw new BusinessException(DraftApiStatus.FILE_PATH_INVALID);
-        }
-        String expected = isTmp(key) ? TMP_PREFIX + userId + "/" : userId + "/";
-        if (!key.startsWith(expected)) {
-            throw new BusinessException(DraftApiStatus.FILE_ACCESS_DENIED);
-        }
-    }
-
-    private boolean isTmp(String objectName) {
-        return objectName.startsWith(TMP_PREFIX);
     }
 
     // ==================== 草稿命令（本地事务） ====================

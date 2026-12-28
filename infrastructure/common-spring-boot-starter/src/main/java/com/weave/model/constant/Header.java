@@ -21,6 +21,4 @@ public class Header {
     public static final String X_USER_AUTHORITIES = "X-User-Authorities";
     // Content-Type请求头
     public static final String CONTENT_TYPE = "Content-Type";
-    // 服务间内部调用密钥请求头（upload-service 的 /internal/** 接口校验）
-    public static final String X_INTERNAL_SECRET = "X-Internal-Secret";
 }

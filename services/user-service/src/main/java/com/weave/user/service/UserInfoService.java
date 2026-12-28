@@ -17,4 +17,6 @@ public interface UserInfoService {
     UpdateUserInfoDto updateUser(UpdateUserInfoDto user);
 
     UserInfoVo getUserInfoDtoById(Long id);
+
+    String resolve(Long userId, String objectName);
 }
