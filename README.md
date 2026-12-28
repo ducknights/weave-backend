@@ -8,7 +8,7 @@
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.4-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Spring Cloud](https://img.shields.io/badge/Spring%20Cloud-2023.0.3-6DB33F?style=flat-square&logo=spring&logoColor=white)](https://spring.io/projects/spring-cloud)
 [![MySQL](https://img.shields.io/badge/MySQL-8.0%2B-4479A1?style=flat-square&logo=mysql&logoColor=white)](https://www.mysql.com/)
-[![Redis](https://img.shields.io/badge/Redis-7%2B-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
+[![Redis](https://img.shields.io/badge/Redis-8%2B-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 [![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.x-FF6600?style=flat-square&logo=rabbitmq&logoColor=white)](https://www.rabbitmq.com/)
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch-7.17%2B-005571?style=flat-square&logo=elasticsearch&logoColor=white)](https://www.elastic.co/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-D22128?style=flat-square&logo=apache&logoColor=white)](LICENSE)
@@ -234,7 +234,7 @@ weave-backend/
 | JDK | 22+ | ✅ | `infrastructure` / `services` 编译级别为 22 |
 | Maven | 3.9+ | ✅ | 验证版本：3.9.9 |
 | MySQL | 8.0+ | ✅ | 每个服务一个库 |
-| Redis | 7+ | ✅ | 缓存、分布式锁、布隆过滤器 |
+| Redis | 8+ | ✅ | 缓存、分布式锁、布隆过滤器 |
 | RabbitMQ | 3.12+ | ✅ | 开启管理台便于排查 |
 | Nacos | 2.x（建议 2.3+） | ✅ | 服务注册与发现 |
 | MongoDB | 6+ | 评论必需 | 评论服务 |
