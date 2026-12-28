@@ -23,13 +23,10 @@ public class UploadFeignClientFallbackFactory implements FallbackFactory<UploadF
 
     @Override
     public UploadFeignClient create(Throwable cause) {
-        return new UploadFeignClient() {
-            @Override
-            public List<FilePromoteItem> promote(FilePromoteRequest request) {
-                log.error("file-service 头像转正调用失败: keys={}",
-                        request == null ? null : request.objectNames(), cause);
-                throw new BusinessException(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE);
-            }
+        return request -> {
+            log.error("file-service 头像转正调用失败: keys={}",
+                    request == null ? null : request.objectNames(), cause);
+            throw new BusinessException(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE);
         };
     }
 }

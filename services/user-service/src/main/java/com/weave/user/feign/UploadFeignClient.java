@@ -17,7 +17,6 @@ import java.util.List;
  */
 @FeignClient(name = "file-service",
         path = "/internal/file",
-        configuration = UploadFeignConfig.class,
         fallbackFactory = UploadFeignClientFallbackFactory.class)
 public interface UploadFeignClient {
 
