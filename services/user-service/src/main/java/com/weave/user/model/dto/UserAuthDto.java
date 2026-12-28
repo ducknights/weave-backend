@@ -1,4 +1,4 @@
-package com.weave.user.auth.model.dto;
+package com.weave.user.model.dto;
 
 import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;

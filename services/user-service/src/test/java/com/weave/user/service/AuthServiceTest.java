@@ -1,15 +1,15 @@
-package com.weave.user.auth.service;
+package com.weave.user.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.weave.user.auth.mapper.AuthMapper;
-import com.weave.user.auth.model.dto.ApiRequestDto;
-import com.weave.user.auth.model.dto.CustomUserDetails;
-import com.weave.user.auth.model.dto.LoginResult;
-import com.weave.user.auth.model.dto.TokenDto;
-import com.weave.user.auth.model.dto.UserAuthDto;
-import com.weave.user.auth.model.dto.VerifyCodeDto;
-import com.weave.user.auth.model.enums.AuthApiStatus;
+import com.weave.user.mapper.AuthMapper;
+import com.weave.user.model.dto.ApiRequestDto;
+import com.weave.user.model.dto.CustomUserDetails;
+import com.weave.user.model.dto.LoginResult;
+import com.weave.user.model.dto.TokenDto;
+import com.weave.user.model.dto.UserAuthDto;
+import com.weave.user.model.dto.VerifyCodeDto;
+import com.weave.user.model.eunms.AuthApiStatus;
 import com.weave.user.exception.BusinessException;
 import com.weave.model.model.dto.UserDetailDto;
 import com.weave.model.util.CacheKeyUtil;
@@ -37,9 +37,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
-import static com.weave.user.auth.model.constans.CaCheTTL.ACCESS_TOKEN_TTL_MILLIS;
-import static com.weave.user.auth.model.constans.CaCheTTL.REFRESH_TOKEN_TTL_MILLIS;
-import static com.weave.user.auth.model.constans.CaCheTTL.TOKEN_ROTATION_THRESHOLD;
+import static com.weave.user.model.constant.AuthTokenTtl.ACCESS_TOKEN_TTL_MILLIS;
+import static com.weave.user.model.constant.AuthTokenTtl.REFRESH_TOKEN_TTL_MILLIS;
+import static com.weave.user.model.constant.AuthTokenTtl.TOKEN_ROTATION_THRESHOLD;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;

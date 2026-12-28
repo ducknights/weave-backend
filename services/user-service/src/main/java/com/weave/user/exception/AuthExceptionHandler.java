@@ -1,4 +1,4 @@
-package com.weave.user.auth.exception;
+package com.weave.user.exception;
 
 import com.weave.model.model.ApiResult;
 import lombok.extern.slf4j.Slf4j;

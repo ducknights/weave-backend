@@ -1,12 +1,11 @@
-package com.weave.user.auth.model.dto;
+package com.weave.user.model.dto;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
 
-public record VerifyCodeDto(
+public record ApiRequestDto(
         @Email(message = "邮箱格式错误")
         String email,
         @Size(min = 6, message = "密码长度不能小于6")
-        String password,
-        Integer code) {
+        String password) {
 }

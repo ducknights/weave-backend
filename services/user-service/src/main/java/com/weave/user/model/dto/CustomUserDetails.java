@@ -1,4 +1,4 @@
-package com.weave.user.auth.model.dto;
+package com.weave.user.model.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.AllArgsConstructor;

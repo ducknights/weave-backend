@@ -1,4 +1,4 @@
-package com.weave.user.auth.model.dto;
+package com.weave.user.model.dto;
 
 import lombok.Builder;
 import lombok.Data;

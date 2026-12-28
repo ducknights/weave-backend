@@ -1,12 +1,12 @@
-package com.weave.user.auth.service;
+package com.weave.user.service;
 
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.weave.user.exception.BusinessException;
-import com.weave.user.auth.mapper.AuthMapper;
-import com.weave.user.auth.model.dto.*;
-import com.weave.user.auth.model.enums.AuthApiStatus;
+import com.weave.user.mapper.AuthMapper;
+import com.weave.user.model.dto.*;
+import com.weave.user.model.eunms.AuthApiStatus;
 import com.weave.model.util.AfterCommit;
 import com.weave.model.model.dto.UserDetailDto;
 import com.weave.model.util.CacheKeyUtil;
@@ -30,7 +30,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
-import static com.weave.user.auth.model.constans.CaCheTTL.*;
+import static com.weave.user.model.constant.AuthTokenTtl.*;
 
 @Slf4j
 @Service

@@ -1,6 +1,6 @@
-package com.weave.user.auth.model.constans;
+package com.weave.user.model.constant;
 
-public class CaCheTTL {
+public class AuthTokenTtl {
 
     /**
      * 访问令牌过期时间：2小时

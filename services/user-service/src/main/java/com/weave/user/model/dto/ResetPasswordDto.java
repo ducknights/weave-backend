@@ -1,4 +1,4 @@
-package com.weave.user.auth.model.dto;
+package com.weave.user.model.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import lombok.Data;

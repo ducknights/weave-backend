@@ -60,23 +60,25 @@
 ```text
 services/user-service/src/main/java/com/weave/user/
 ├── UserMainApplication.java          # 唯一启动类
-├── auth/                             # 原 com.weave.auth 整体折叠进来
-│   ├── controller/AuthController.java
-│   ├── exception/AuthExceptionHandler.java
-│   ├── mapper/AuthMapper.java
-│   ├── model/{constans,dto,enums}/...
-│   └── service/AuthService.java
-├── controller/ service/ mapper/ model/ ... # 原有资料、关系、互动
-└── exception/BusinessException.java  # 两边共用，构造入参放宽为 ApiStatus
+├── controller/                       # AuthController 与 Action/Relation/UserInfo 并列
+├── service/                          # AuthService 与资料、关系、互动服务接口并列
+├── mapper/                           # AuthMapper 与 Action/Relation/UserInfo Mapper 并列
+├── model/
+│   ├── dto/                          # 登录、注册、重置密码 DTO 与资料 DTO 同包
+│   ├── eunms/                        # AuthApiStatus 与 UserApiStatus 等枚举同包
+│   └── constant/                     # AuthTokenTtl（原认证侧 TTL 常量）与 CacheSpec 同包
+└── exception/                        # AuthExceptionHandler、共用 BusinessException 同包
 ```
 
 要点：
 
-1. 所有类都在启动类根包 `com.weave.user` 下，默认组件扫描与 Mapper 扫描都能覆盖，不需要 `scanBasePackages` 或 `@MapperScan`。
-2. `AuthMapper.xml` 移到宿主 `resources/mapper/`，`namespace` 和 `resultMap` 类型同步改为 `com.weave.user.auth.*`。
-3. `pom.xml` 给宿主补 `spring-boot-starter-validation`（认证 DTO 校验需要实现）和 `spring-security-crypto`（BCrypt）。
-4. `AuthMainApplication`、独立 `Dockerfile`、`application.yml`、banner 均删除；没有 `@Async`，不迁移 `@EnableAsync`。
-5. 认证 Feign 客户端、fallback、仅用于建档的 `AuthUserDto`、`UserInfoService#createUser` 和 `POST /api/user/info` 入口一并删除，避免留下绕过密码的账号创建后门。
+1. **不再保留 `com.weave.user.auth.*` 包树**。认证按技术职责直接进入宿主既有分层包，和资料/关系类并列；后续调整代码时不再按原服务来源分目录。
+2. 所有类都在启动类根包 `com.weave.user` 下，默认组件扫描与 Mapper 扫描都能覆盖，不需要 `scanBasePackages` 或 `@MapperScan`。
+3. `AuthMapper.xml` 移到宿主 `resources/mapper/`，`namespace="com.weave.user.mapper.AuthMapper"`，`resultMap` 类型为 `com.weave.user.model.dto.CustomUserDetails`。
+4. 原认证 TTL 常量类 `CaCheTTL` 迁到现有 `model.constant` 包并改名为 `AuthTokenTtl`；认证状态枚举进入现有 `model.eunms`，与 `UserApiStatus` 放在同一包。
+5. `pom.xml` 给宿主补 `spring-boot-starter-validation`（认证 DTO 校验需要实现）和 `spring-security-crypto`（BCrypt）。
+6. `AuthMainApplication`、独立 `Dockerfile`、`application.yml`、banner 均删除；没有 `@Async`，不迁移 `@EnableAsync`。
+7. 认证 Feign 客户端、fallback、仅用于建档的 `AuthUserDto`、`UserInfoService#createUser` 和 `POST /api/user/info` 入口一并删除，避免留下绕过密码的账号创建后门。
 
 ## 4. 关键业务流
 
@@ -164,7 +166,7 @@ weave:
 验证使用临时目录里的 JDK 22.0.2 + Maven 3.9.9（工具不进入仓库）。结果：
 
 - `mvn -B -ntp -pl services/user-service -am -DskipTests compile`：成功，合并后的 54 个主 Java 文件通过编译。
-- `mvn -B -ntp -pl services/user-service -am -DskipTests package`：成功，生成 `user-service-0.0.1-SNAPSHOT.jar`；jar 内含 `com/weave/user/auth/**` 与 `mapper/AuthMapper.xml`，不含顶层 `com/weave/auth/**`。
+- `mvn -B -ntp -pl services/user-service -am -DskipTests package`：成功，生成 `user-service-0.0.1-SNAPSHOT.jar`；jar 内含按既有分层包归档的认证类（`controller/AuthController`、`service/AuthService`、`mapper/AuthMapper` 等）与 `mapper/AuthMapper.xml`，不含 `com/weave/user/auth/**` 或顶层 `com/weave/auth/**`。
 - `mvn -B -ntp -DskipTests compile`：全 reactor 23 个模块编译成功，说明删除共享 `AuthUserDto` 未影响其他服务。
 - `mvn -B -ntp -pl services/user-service -am '-Dtest=AuthServiceTest,AvatarUploadServiceImplTest' '-Dsurefire.failIfNoSpecifiedTests=false' test`：**28/28 通过**。其中 `AuthServiceTest` 20 个：登录直接使用认证查询返回的 name/avatar；注册验证单表写入顺序、默认昵称、默认角色、布隆登记、提交后清缓存，以及默认昵称或角色写入失败时返回 `REGISTER_FAILED` 且不登记布隆/不继续清缓存。
 - `mvn -B -ntp -pl gateway -am test`：网关 **14/14** 测试通过。

@@ -1,8 +1,8 @@
-package com.weave.user.auth.mapper;
+package com.weave.user.mapper;
 
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
-import com.weave.user.auth.model.dto.CustomUserDetails;
-import com.weave.user.auth.model.dto.UserAuthDto;
+import com.weave.user.model.dto.CustomUserDetails;
+import com.weave.user.model.dto.UserAuthDto;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;

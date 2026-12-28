@@ -1,4 +1,4 @@
-package com.weave.user.auth.model.enums;
+package com.weave.user.model.eunms;
 
 import lombok.Getter;
 import com.weave.model.model.ApiStatus;

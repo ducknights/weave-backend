@@ -1,13 +1,13 @@
-package com.weave.user.auth.controller;
+package com.weave.user.controller;
 
-import com.weave.user.auth.model.dto.*;
+import com.weave.user.model.dto.*;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import com.weave.model.model.ApiResult;
-import com.weave.user.auth.model.enums.AuthApiStatus;
-import com.weave.user.auth.service.AuthService;
+import com.weave.user.model.eunms.AuthApiStatus;
+import com.weave.user.service.AuthService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
