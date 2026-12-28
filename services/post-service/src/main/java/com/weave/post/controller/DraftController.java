@@ -16,13 +16,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * 草稿与审核流程的对外 HTTP 门面（/api/draft/**）。
- * <p>
- * 写操作委托 {@link DraftCommandService}，读操作委托 {@link PostQueryService}。
- * 保存/更新时先 {@code resolve} 把 {@code tmp/} 对象转正（事务外），再进本地事务落库——
- * 这两步必须分开调用，转正不能落在数据库事务里。
- * <p>
- * 直传签发已下放到 file-service（{@code /api/file/**}），本服务不提供上传接口。
+ * 草稿与审核流程
  */
 @Log4j2
 @RestController
@@ -41,9 +35,9 @@ public class DraftController {
     @PreAuthorize("hasAnyRole('USER', 'OFFICER')")
     public ResponseEntity<ApiResult<Long>> saveDraft(@Valid @RequestBody DraftDto draftDto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        // 1) 事务外：tmp/ 对象转正为正式 Key（类型/大小由签发侧保证）
+        // tmpKey 转正为正式 Key
         draftDto.setResPath(draftCommandService.resolve(userId, draftDto.getResPath()));
-        // 2) 本地事务：写 post / post_resource
+        // 本地事务：写 post / post_resource
         Long draftId = draftCommandService.saveDraft(userId, draftDto);
         return ResponseEntity.ok(DraftApiStatus.SAVE_DRAFT_SUCCESS.response(draftId));
     }
