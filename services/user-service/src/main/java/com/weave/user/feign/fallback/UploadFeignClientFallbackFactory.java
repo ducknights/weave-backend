@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * file-service 熔断/失败时的兜底。
  * <p>
- * 转正不能降级为"直接放行 tmp/ Key"：一旦把临时 Key 写进 {@code user_info.avatar}，
+ * 转正不能降级为"直接放行 tmp/ Key"：一旦把临时 Key 写进 {@code users.avatar}，
  * 桶生命周期清理后头像就会集体 404。
  */
 @Slf4j

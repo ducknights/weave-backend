@@ -2,11 +2,6 @@ spring:
   cloud:
     gateway:
       routes: # 路由配置
-        - id: auth-service
-          uri: lb://auth-service # 路由的目标地址
-          predicates: # 断言，判断请求是否符合要求
-            - Path=/api/auth/** # 请求路径匹配
-
         # 私信域（im-service）：会话、消息、已读
         - id: im-service
           uri: lb://im-service
@@ -38,10 +33,11 @@ spring:
           predicates:
             - Path=/api/club/**,/api/member/**,/api/activity/**
 
+        # 账号域：认证（登录/注册/令牌/找回密码）+ 用户资料/关系/互动已合并
         - id: user-service
           uri: lb://user-service
           predicates:
-            - Path=/api/user/**,/api/users/**
+            - Path=/api/auth/**,/api/user/**,/api/users/**
 
         - id: comment-service
           uri: lb://comment-service

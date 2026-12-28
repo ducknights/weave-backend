@@ -23,7 +23,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-@DisplayName("头像确认：tmp/ 转正后写入 user_info.avatar")
+@DisplayName("头像确认：tmp/ 转正后写入 users.avatar")
 class AvatarUploadServiceImplTest {
 
     private static final Long USER_ID = 1L;

@@ -6,11 +6,9 @@ import com.weave.user.service.AvatarUploadService;
 import com.weave.user.service.UserInfoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
-import com.weave.model.model.dto.AuthUserDto;
 import com.weave.model.model.dto.UserBriefDto;
 import com.weave.model.model.ApiResult;
 import com.weave.user.model.dto.UpdateUserInfoDto;
-import com.weave.user.model.entity.UserInfo;
 import com.weave.user.model.eunms.UserApiStatus;
 import com.weave.security.util.SecurityUtils;
 import org.springframework.http.ResponseEntity;
@@ -28,17 +26,6 @@ public class UserInfoController {
 
     private final UserInfoService userInfoService;
     private final AvatarUploadService avatarUploadService;
-
-    /**
-     * 处理用户注册请求的接口方法
-     *
-     * @param user 包含用户注册信息的AuthUserDto对象，通过请求体传递
-     * @return UserInfo 返回创建成功的用户信息对象
-     */
-    @PostMapping("/info")
-    public UserInfo createUser(@RequestBody AuthUserDto user) {
-        return userInfoService.createUser(user);
-    }
 
     /**
      * 根据ID获取用户信息的接口方法

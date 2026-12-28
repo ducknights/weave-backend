@@ -19,13 +19,13 @@ public interface UserInfoMapper extends BaseMapper<UserInfo> {
             "(SELECT COUNT(*) FROM user_relations WHERE user_id = u.id and type = 1) as followCont, " +
             // 统计粉丝数：以当前用户为 target_id 的记录数
             "(SELECT COUNT(*) FROM user_relations WHERE target_id = u.id and type = 1) as fansCont " +
-            "FROM user_info u " +
+            "FROM users u " +
             "WHERE u.id = #{id}")
     UserInfoVo selectUserInfoById(Long id);
 
     @Select("SELECT " +
             "id, name, avatar " +
-            "FROM user_info " +
+            "FROM users " +
             "WHERE id = #{id}")
     UserBriefDto selectUserBriefDtoById(Long id);
 }

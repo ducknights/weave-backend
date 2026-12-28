@@ -3,14 +3,11 @@ package com.weave.user.service.impl;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.weave.model.model.ApiResult;
-import com.weave.model.model.dto.AuthUserDto;
 import com.weave.model.model.dto.PostDetailVo;
 import com.weave.model.model.dto.UserBriefDto;
 import com.weave.model.util.CacheKeyUtil;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.annotation.RedisCacheable;
-import com.weave.redis.bloom.BloomResource;
-import com.weave.redis.bloom.BloomService;
 import com.weave.redis.constant.CacheKey;
 import com.weave.redis.util.RedisUtil;
 import com.weave.user.feign.PostFeignClient;
@@ -41,7 +38,6 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
     private final MQUtil mqUtil;
     private final PostFeignClient postFeignClient;
     private final RedissonClient redissonClient;
-    private final BloomService bloomService;
 
     /**
      * 根据用户ID集合批量获取用户信息
@@ -135,25 +131,6 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
         redisUtil.set(cacheMap, CacheSpec.ActionCache.USER_INFO_CACHE_TTL,true);
         // 返回结果
         return result;
-    }
-
-    /**
-     * 创建用户
-     * @param userDto 用户信息
-     * @return 返回创建的用户信息
-     */
-    @Override
-    @CacheEvict(value = CacheKey.USER_BRIEF_INFO, key = "#userDto.id")
-    public UserInfo createUser(AuthUserDto userDto) {
-        UserInfo user =UserInfo.builder()
-                .id(userDto.id())
-                .name("用户"+userDto.id())
-                .email(userDto.email())
-                .build();
-        userInfoMapper.insert(user);
-        // 登记到布隆过滤器：网关的 /api/user/{id}/info、/detail 依赖它挡穿透
-        bloomService.markCreated(BloomResource.USER, user.getId());
-        return user;
     }
 
     /**

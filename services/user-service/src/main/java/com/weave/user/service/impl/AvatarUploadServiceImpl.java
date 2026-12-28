@@ -20,7 +20,7 @@ import java.util.List;
  * <p>
  * 链路：前端 → {@code POST /api/file/avatar/presign}（file-service，返回 {@code tmp/{userId}/...}）
  * → 直传对象存储 → {@code POST /api/user/avatar/confirm}（本实现）：
- * 把 {@code tmp/} Key 交给 file-service 转正为 {@code {userId}/...}，再写入 {@code user_info.avatar}。
+ * 把 {@code tmp/} Key 交给 file-service 转正为 {@code {userId}/...}，再写入 {@code users.avatar}。
  * <p>
  * 不做类型/大小复核，也不删除旧头像：体检/清理都归签发侧与桶生命周期，本服务不碰对象存储。
  */

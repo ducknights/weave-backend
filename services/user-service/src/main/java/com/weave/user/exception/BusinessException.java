@@ -1,11 +1,11 @@
 package com.weave.user.exception;
 
 import com.weave.exception.AbstractBusinessException;
-import com.weave.user.model.eunms.UserApiStatus;
+import com.weave.model.model.ApiStatus;
 
 public class BusinessException extends AbstractBusinessException {
 
-    public BusinessException(UserApiStatus status) {
+    public BusinessException(ApiStatus status) {
         super(status);
     }
 }

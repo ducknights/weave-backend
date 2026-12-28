@@ -1,5 +1,7 @@
 # auth-service 与 user-service 合并 · 难度 / 可行性 / 推荐度评估
 
+> **实施状态（2026-12-28）**：评估已采纳，主体实施完成，编译及可离线执行的单元测试通过。最终方案改为**单服务 + 单库 + 单账号表**，不保留存量数据；本文的“保留两表、数据迁移、双库对账、旧 token 兼容”等生产式步骤是当时针对旧前提的历史讨论，不再作为实施方案。以 [auth-user-merge-plan.md](auth-user-merge-plan.md) 与 [account-single-table.sql](sql/account-single-table.sql) 为准。
+
 > 评估对象：`services/auth-service`（认证：登录/注册/令牌/找回密码）与 `services/user-service`（用户资料/关系/互动）
 > 评估方式：静态代码走查 + pom/配置依赖对比 + 网关路由与白名单核对 + **本地 MySQL 实际库结构、索引与跨库一致性实测**；未做运行时启动验证
 > 前置认识：**`draft-service` → `post-service` 那次合并只做到了「两个包塞进一个进程」，没有做成「一个模块」，已判定为不完善的形态并计划返工。因此本评估把"完整合并"作为基准形态，不再推荐复用那次的半合并写法。**

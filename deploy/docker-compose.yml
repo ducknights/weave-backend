@@ -4,7 +4,7 @@
 #   docker compose up -d                    # 起全套
 #   docker compose up -d redis nacos        # 只起中间件
 #   docker compose up -d --build gateway    # 只重建网关
-#   docker compose logs -f auth-service     # 看日志
+#   docker compose logs -f user-service     # 看日志
 #
 # 数据全部 bind 到 ./data/<service>，不落容器可写层，重建容器不丢数据。
 # 密码等敏感项全部走 .env（见 .env.example），不写在本文件里。
@@ -253,38 +253,8 @@ services:
       retries: 5
       start_period: 60s
 
-  # 认证服务：MySQL weave-auth + Redis + RabbitMQ
-  auth-service:
-    <<: *java-deploy
-    build:
-      context: ..
-      dockerfile: services/auth-service/Dockerfile
-    image: weave-auth:0.0.1
-    container_name: auth-service
-    profiles: ["app"]
-    ports:
-      - "127.0.0.1:4000:4000"
-    environment:
-      <<: *java-env
-      DB_URL: jdbc:mysql://${DB_HOST}:${DB_PORT}/${AUTH_DB_NAME}?${DB_PARAMS}
-      DB_USERNAME: ${DB_USERNAME}
-      DB_PASSWORD: ${DB_PASSWORD}
-      JAVA_OPTS: >-
-        -Xms128m -Xmx384m -XX:+UseG1GC -XX:MaxMetaspaceSize=192m
-    volumes:
-      - ./data/logs/auth-service:/app/logs
-    depends_on:
-      redis: {condition: service_healthy}
-      nacos: {condition: service_healthy}
-      rabbitmq: {condition: service_healthy}
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/4000' >/dev/null 2>&1 || exit 1"]
-      interval: 20s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
-
-  # 用户服务：MySQL weave-user + Redis + RabbitMQ + MinIO（头像直传）
+  # 账号服务：认证 + 用户资料/关系/互动（单库单表账号）
+  # MySQL weave-user + Redis + RabbitMQ + MinIO（头像直传）
   user-service:
     <<: *java-deploy
     build:
@@ -301,7 +271,7 @@ services:
       DB_USERNAME: ${DB_USERNAME}
       DB_PASSWORD: ${DB_PASSWORD}
       JAVA_OPTS: >-
-        -Xms128m -Xmx384m -XX:+UseG1GC -XX:MaxMetaspaceSize=192m
+        -Xms128m -Xmx512m -XX:+UseG1GC -XX:MaxMetaspaceSize=192m
     volumes:
       - ./data/logs/user-service:/app/logs
     depends_on:

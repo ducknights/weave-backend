@@ -38,7 +38,7 @@
 2. **内容与讨论缺少沉淀** —— 帖子、树形评论、点赞收藏、搜索与推荐构成可检索的内容池；
 3. **问答依赖人工** —— 用 RAG 把学校的培养方案、学分规则、体测标准等文档变成可追问的知识库。
 
-在工程上，它也是一份「微服务怎么做取舍」的实践记录：认证只做在网关、下游只信签名头；内容服务合并后同库同事务；文件上传改成浏览器直传；缓存穿透用布隆过滤器兜底。相关决策与踩坑都写在 [docs/](docs/) 里，README 只保留结论。
+在工程上，它也是一份「微服务怎么做取舍」的实践记录：认证只做在网关、下游只信签名头；内容服务合并后同库同事务；账号服务的认证与资料合为单库单表；文件上传改成浏览器直传；缓存穿透用布隆过滤器兜底。相关决策与踩坑都写在 [docs/](docs/) 里，README 只保留结论。
 
 **范围之外**：不含管理后台、前端代码、K8s 部署清单。
 
@@ -48,8 +48,8 @@
 
 | 领域 | 能力 | 主要服务 |
 | :--- | :--- | :--- |
-| 账号 | 邮箱验证码注册、密码登录、JWT 访问令牌 + 刷新令牌、找回密码、登出 | `auth-service`、`captcha-service` |
-| 用户 | 资料查询与修改、头像直传、关注 / 拉黑 / 禁言、批量信息聚合 | `user-service`、`file-service` |
+| 账号 | 邮箱验证码注册、密码登录、JWT 访问令牌 + 刷新令牌、找回密码、登出 | `user-service`、`captcha-service` |
+| 用户 | 认证凭证与资料同表单行；资料查询与修改、头像直传、关注 / 拉黑 / 禁言、批量信息聚合 | `user-service`、`file-service` |
 | 内容 | 帖子发布、编辑、删除、隐藏与恢复；热门、最新、按作者查询；点赞与收藏 | `post-service` |
 | 投稿审核 | 草稿箱、提交审核、审核领取、通过即发布、驳回（Spring StateMachine 状态机） | `post-service` |
 | 评论 | 树形评论、回复、热评排序、评论点赞、删除 | `comment-service` |
@@ -71,8 +71,7 @@ flowchart TB
     GW["gateway :80<br/>路由 · JWT 鉴权 · 白名单<br/>Sentinel 限流 · 布隆守护"]
 
     subgraph biz["业务服务（Nacos 注册发现 · OpenFeign 调用）"]
-        AUTH["auth-service :4000"]
-        USER["user-service :4100"]
+        USER["user-service :4100<br/>账号认证 + 用户资料"]
         POST["post-service :4700<br/>帖子 + 草稿审核"]
         FILE["file-service :4702"]
         CMT["comment-service :4400"]
@@ -88,8 +87,8 @@ flowchart TB
 
     Client -->|"HTTP /api/**"| GW
     Client -.->|"WebSocket /socket.io/**"| GW
-    GW --> AUTH & USER & POST & FILE & CMT & CLUB & SEARCH & REC & RAG & CHAT
-    AUTH -.->|"经 RabbitMQ 触发"| CAPTCHA
+    GW --> USER & POST & FILE & CMT & CLUB & SEARCH & REC & RAG & CHAT
+    USER -.->|"经 RabbitMQ 触发"| CAPTCHA
     RAG -->|gRPC 流式| RAGPY
 ```
 
@@ -104,8 +103,7 @@ flowchart TB
 | 服务 | 端口 | 职责 | 依赖 |
 | :--- | :--- | :--- | :--- |
 | `gateway` | 80 | 统一入口、鉴权、白名单、限流、布隆守护、可选托管前端静态文件 | Nacos、Redis |
-| `auth-service` | 4000 | 登录、注册验证、Token 刷新、找回密码 | MySQL `weave-auth`、Redis、RabbitMQ |
-| `user-service` | 4100 | 用户资料、关注 / 拉黑 / 禁言、头像直传确认 | MySQL `weave-user`、Redis、RabbitMQ、MinIO |
+| `user-service` | 4100 | 账号认证（登录、注册、Token、找回密码）+ 用户资料、关注 / 拉黑 / 禁言、头像直传确认 | MySQL `weave-user`（统一账号表）、Redis、RabbitMQ、MinIO |
 | `post-service` | 4700 | 帖子读写（CQRS）、草稿与审核、点赞收藏、上传登记与清理 | MySQL `weave-post`、Redis、RabbitMQ、MinIO |
 | `file-service` | 4702 | 对象 Key 策略、预签名 / 分片、配额、所有资源的读 URL 签名（无数据库） | Redis、MinIO |
 | `comment-service` | 4400 | 树形评论、热评、评论点赞、评论布隆 | MongoDB `weave`、Redis、RabbitMQ |
@@ -121,7 +119,7 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    AUTH["auth-service"] -->|captcha / reset.password| MQ[("topic_exchange")]
+    AUTH["user-service<br/>账号认证"] -->|captcha / reset.password| MQ[("topic_exchange")]
     POST["post-service"] -->|post.action| MQ
     POST -->|post.sync| MQ
     POST -->|post.cache| MQ
@@ -194,8 +192,7 @@ weave-backend/
 │   └── minio-spring-boot-starter/            # MinioUtil（put / get / stat / 预签名 / 分片）
 │
 ├── services/                                 # 业务服务
-│   ├── auth-service/                         # 4000
-│   ├── user-service/                         # 4100
+│   ├── user-service/                         # 4100（认证 + 用户资料，原 auth-service 已并入）
 │   ├── captcha-service/                      # 非 Web，MQ 消费者
 │   ├── message-service/                      # 4300（HTTP）+ 4302（Socket.IO）：私信域 + 通知域
 │   ├── comment-service/                      # 4400
@@ -213,6 +210,7 @@ weave-backend/
 │   ├── direct-upload-evaluation.md           # 直传方案评估
 │   ├── draft-post-merge-evaluation.md        # 草稿服务合并评估
 │   ├── post-content-merge-plan.md            # draft/post 领域真合并方案（单聚合/单状态机，已落地）
+│   ├── auth-user-merge-plan.md               # auth/user 合并为单服务 + 单账号表方案
 │   ├── upload-tmp-promotion.md               # 上传链路：tmp/ 前缀 + 确认转正 + 桶生命周期
 │   ├── manual-todo.md                        # 推荐服务手动验收清单
 │   ├── notification-evaluation.md            # 通知功能可行性评估（含 11 个现有缺陷）
@@ -274,7 +272,6 @@ docker run -d --name weave-es -p 9200:9200 \
 ### 3. 初始化数据库
 
 ```sql
-CREATE DATABASE IF NOT EXISTS `weave-auth`      DEFAULT CHARACTER SET utf8mb4;
 CREATE DATABASE IF NOT EXISTS `weave-user`      DEFAULT CHARACTER SET utf8mb4;
 CREATE DATABASE IF NOT EXISTS `weave-post`      DEFAULT CHARACTER SET utf8mb4;
 CREATE DATABASE IF NOT EXISTS `weave-club`      DEFAULT CHARACTER SET utf8mb4;
@@ -286,8 +283,7 @@ CREATE DATABASE IF NOT EXISTS `weave-recommend` DEFAULT CHARACTER SET utf8mb4;
 
 | 库 | 表 | 建表方式 |
 | :--- | :--- | :--- |
-| `weave-auth` | `users` | 按实体 `UserAuthDto` 建表（仓库未附带 DDL） |
-| `weave-user` | `user_info`、`user_relations`、`user_actions` | 按 `user-service` 实体建表 |
+| `weave-user` | `users`（统一账号）、RBAC 表、`user_relations`、`user_actions` | 开发库执行 [docs/sql/account-single-table.sql](docs/sql/account-single-table.sql) 重建账号/RBAC 表；其余表按 `user-service` 实体建。原 `weave-auth`、`user_info` 已退役 |
 | `weave-post` | `post`、`post_resource` | 老基线按 `post-service` 实体建表；再执行 [docs/sql/post-content-merge.sql](docs/sql/post-content-merge.sql) 统一草稿态 |
 | `weave-club` | `clubs`、`members`、`activities` | 按 `club-service` 实体建表 |
 | `weave-message` | `im_conversation`、`im_conversation_member`、`im_message`、`notification` | 执行 [docs/sql/message-service.sql](docs/sql/message-service.sql)（含从 `weave-chat` 重命名的迁移） |
@@ -407,7 +403,6 @@ mvn -DskipTests install
 
 ```bash
 # 业务服务（示例）
-mvn -pl services/auth-service spring-boot:run
 mvn -pl services/user-service spring-boot:run
 mvn -pl services/post-service spring-boot:run
 mvn -pl services/file-service spring-boot:run
@@ -426,7 +421,7 @@ mvn -pl gateway spring-boot:run
 也可以用打包产物：
 
 ```bash
-java -jar services/auth-service/target/auth-service-0.0.1-SNAPSHOT.jar
+java -jar services/user-service/target/user-service-0.0.1-SNAPSHOT.jar
 ```
 
 > 网关默认监听 80 端口。Windows 下绑定 80 需要管理员权限，可临时改端口：
@@ -542,13 +537,14 @@ python -m src.server               # 启动 gRPC 服务（6666）并注册到 Na
 
 1. **认证只做一次，下游只信签名头** —— 网关 `JwtFilter` 解析 Token 后签名，下游 `HeaderFilter` 验签，避免每个服务重复解析 JWT，也防止外部直接伪造用户头。全程不查 Redis：登录信息都放在 token 里，鉴权是无状态的。WebSocket 直连 4302、不经过网关，握手时用同一套规则自校验（签名 + 过期），同样不依赖 Redis。
 2. **布隆过滤器挡「一定不存在」的 ID** —— 三层兜底：ID 形状校验（过滤 `/api/post/hot` 这类静态段）、预热就绪标记（`bloom:<resource>:ready`）、`off / shadow / enforce` 三档模式；实时写入跟随事务提交，另有定时对账补齐漏登记的 ID。实现见 [BloomService](infrastructure/redis-spring-boot-starter/src/main/java/com/weave/redis/bloom/BloomService.java) 与 [BloomSyncJob](infrastructure/redis-spring-boot-starter/src/main/java/com/weave/redis/bloom/BloomSyncJob.java)。
-3. **内容服务真合并：一个 Post 聚合、一个状态机** —— `draft` 不再是一个实体/表/包，而是统一 `Post` 的 `DRAFT` 状态；草稿与已发布内容共用一张 `post` 表、一个 ID、一个状态机，审核通过只把同一行 `PENDING→PUBLIC`，不再插新帖子/复制资源。原 `draft-service` 并入 `post-service` 的进程/单库合并与去 saga 记录见 [评估记录](docs/draft-post-merge-evaluation.md)，领域真合并方案与实施状态见 [post-content-merge-plan.md](docs/post-content-merge-plan.md)。
-4. **文件直传，服务端只发签名** —— 浏览器直传 MinIO：小文件单次 PUT、大文件分片；**签发下放到 `file-service`**（`/api/file/presign`、`/api/file/multipart/*`），对象先写 `tmp/` 前缀，业务确认时再幂等转正到正式前缀，未转正对象由桶生命周期兜底；**业务服务不持有任何上传配置**（不签发、不复核、不登记、不清理）；所有读 URL 也由 `file-service` 统一签名。[实施记录](docs/file-service.md) · [直传接口](docs/direct-upload-usage.md) · [tmp/ 转正方案](docs/upload-tmp-promotion.md)
-5. **异步链路的默认选择是 MQ，不是同步调用** —— 发帖后同步搜索索引、收集行为给推荐、发送邮件、多实例消息推送，都走 RabbitMQ，关键队列配置死信兜底。
-6. **消息中心一个服务、两个域** —— `message-service` 内部按 `im` / `notification` 分包，互不依赖，只共享 `push`（连接注册、在线态、推送）与 `common`；HTTP 路径也按域拆成 `/api/im/**` 与 `/api/notification/**`。私信只进 `im_message`，通知只进 `notification`，**两个入口就是两个独立红点**（聊天 = 会话未读之和，通知 = `notification` 未读），各点各清；只有底部合并成单个"消息"入口时才会相加。通知"先落库（单点消费 + 手动 ACK）再广播（fanout 匿名队列）"，未读数走 DB 为准 + 60 秒 Redis 缓存、写入即失效。[方案与取舍](docs/message-service-refactor-plan.md) · [通知可行性评估](docs/notification-evaluation.md)
-7. **推荐分两层** —— 热门榜按权重（浏览 1 / 点赞 3 / 收藏 5）和时间窗（7 → 30 → 90 天，逐级回退）每 60 秒刷新；个性化部分用 item-based 协同过滤算余弦相似度，每天 02:00 重算。
-8. **RAG 用 gRPC 流式串起 Java 与 Python** —— Python 端负责文档分块、`bge-small-zh-v1.5` 向量化、Chroma 检索与 LLM 生成，通过 Nacos 注册为 `rag-engine` 供 Java 端发现，最终以 SSE 吐给浏览器。
-9. **可观测性内建** —— 服务统一引入 Micrometer Tracing + Zipkin 上报（多数服务采样率 1.0），并暴露 Actuator 端点。
+3. **账号域单服务、单账号表** —— 认证与资料合并到 `user-service`；`users` 一行同时保存登录凭证与公开资料，资料实体/查询不映射密码；注册在一次本地事务内写账号、设默认昵称并授默认角色，不再跨服务创建 `user_info`。对外仍保留 `/api/auth/**` 与 `/api/user/**` 两段契约。见 [单表合并方案](docs/auth-user-merge-plan.md)。
+4. **内容服务真合并：一个 Post 聚合、一个状态机** —— `draft` 不再是一个实体/表/包，而是统一 `Post` 的 `DRAFT` 状态；草稿与已发布内容共用一张 `post` 表、一个 ID、一个状态机，审核通过只把同一行 `PENDING→PUBLIC`，不再插新帖子/复制资源。原 `draft-service` 并入 `post-service` 的进程/单库合并与去 saga 记录见 [评估记录](docs/draft-post-merge-evaluation.md)，领域真合并方案与实施状态见 [post-content-merge-plan.md](docs/post-content-merge-plan.md)。
+5. **文件直传，服务端只发签名** —— 浏览器直传 MinIO：小文件单次 PUT、大文件分片；**签发下放到 `file-service`**（`/api/file/presign`、`/api/file/multipart/*`），对象先写 `tmp/` 前缀，业务确认时再幂等转正到正式前缀，未转正对象由桶生命周期兜底；**业务服务不持有任何上传配置**（不签发、不复核、不登记、不清理）；所有读 URL 也由 `file-service` 统一签名。[实施记录](docs/file-service.md) · [直传接口](docs/direct-upload-usage.md) · [tmp/ 转正方案](docs/upload-tmp-promotion.md)
+6. **异步链路的默认选择是 MQ，不是同步调用** —— 发帖后同步搜索索引、收集行为给推荐、发送邮件、多实例消息推送，都走 RabbitMQ，关键队列配置死信兜底。
+7. **消息中心一个服务、两个域** —— `message-service` 内部按 `im` / `notification` 分包，互不依赖，只共享 `push`（连接注册、在线态、推送）与 `common`；HTTP 路径也按域拆成 `/api/im/**` 与 `/api/notification/**`。私信只进 `im_message`，通知只进 `notification`，**两个入口就是两个独立红点**（聊天 = 会话未读之和，通知 = `notification` 未读），各点各清；只有底部合并成单个"消息"入口时才会相加。通知"先落库（单点消费 + 手动 ACK）再广播（fanout 匿名队列）"，未读数走 DB 为准 + 60 秒 Redis 缓存、写入即失效。[方案与取舍](docs/message-service-refactor-plan.md) · [通知可行性评估](docs/notification-evaluation.md)
+8. **推荐分两层** —— 热门榜按权重（浏览 1 / 点赞 3 / 收藏 5）和时间窗（7 → 30 → 90 天，逐级回退）每 60 秒刷新；个性化部分用 item-based 协同过滤算余弦相似度，每天 02:00 重算。
+9. **RAG 用 gRPC 流式串起 Java 与 Python** —— Python 端负责文档分块、`bge-small-zh-v1.5` 向量化、Chroma 检索与 LLM 生成，通过 Nacos 注册为 `rag-engine` 供 Java 端发现，最终以 SSE 吐给浏览器。
+10. **可观测性内建** —— 服务统一引入 Micrometer Tracing + Zipkin 上报（多数服务采样率 1.0），并暴露 Actuator 端点。
 
 ---
 
@@ -582,7 +578,7 @@ mvn -pl services/post-service test -Dtest=PostServiceTest
 | 现象 | 原因与处理 |
 | :--- | :--- |
 | 启动报 `Could not resolve placeholder 'DB_URL'` | 未提供环境变量且没有 `application-dev.yml`，按上文补齐 |
-| 网关 401 / 下游拿不到用户 | `JWT_SECRET` 或 `INTERNAL_SECRET` 在服务间不一致，或 `jwt.secret` 未配置导致 JwtUtil 用了默认密钥 |
+| 网关 401 / 下游拿不到用户 / 启动缺少 JwtUtil | `JWT_SECRET` 或 `INTERNAL_SECRET` 在服务间不一致，或未按各服务 yml 的占位符注入；`user-service` 同时需要 `JWT_SECRET` 与 `INTERNAL_SECRET` |
 | 改完 Starter 不生效 | 忘记 `mvn install`，服务仍在用 `.m2` 里的旧 jar |
 | 定时任务不执行 | 启动类缺少 `@EnableScheduling`（`post` / `user` / `comment` / `recommend` 已加） |
 | 搜索中文分词不生效 | ES 未安装 IK 插件，或插件版本与 ES 不一致 |
@@ -594,6 +590,7 @@ mvn -pl services/post-service test -Dtest=PostServiceTest
 ## 路线图
 
 - [x] 账号体系（邮箱验证码、JWT 双令牌、找回密码）
+- [x] 认证与用户资料合并为 `user-service` 的单账号表模型
 - [x] 用户资料、关注 / 拉黑 / 禁言、头像直传
 - [x] 帖子发布 / 编辑 / 隐藏、点赞收藏
 - [x] 草稿箱与审核发布状态机

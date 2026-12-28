@@ -318,7 +318,7 @@ POST /api/user/avatar/confirm
 { "objectName": "avatar/1001/8f2c...e1.jpg" }
 ```
 
-- `confirm` 校验归属（必须 `avatar/{当前userId}/`）、存在性（404 `AVATAR_NOT_UPLOADED`）、大小（`max-size`）与类型白名单，通过后写入 `user_info.avatar` 并返回最终路径。
+- `confirm` 校验归属（必须 `avatar/{当前userId}/`）、存在性（404 `AVATAR_NOT_UPLOADED`）、大小（`max-size`）与类型白名单，通过后写入统一账号表 `users.avatar` 并返回最终路径。
 - 换头像时会删除**同一用户前缀下**的旧头像；历史头像（根路径 UUID）与默认头像不动。
 - 头像不走分片：体积小，单次 PUT 足够。
 - 读取改走统一的文件服务：`GET /api/file/url?key=avatar/1001/8f2c...e1.jpg`（单个，`data` 为 URL 字符串）与 `POST /api/file/urls`（批量，`{ "keys": [...] }`，返回 `key -> url`）。原 `GET /api/user/avatar?path=` 与 `POST /api/user/avatar/batch` 已删除。
@@ -396,7 +396,7 @@ import { uploadAvatarDirect } from '@/api/user'
 const path = await uploadAvatarDirect(file, (percent) => {
   console.log(`头像上传中：${percent}%`)
 })
-// path 即 user_info.avatar
+// path 即 users.avatar（auth/user 单表合并后）
 ```
 
 注意事项：
@@ -431,7 +431,7 @@ const path = await uploadAvatarDirect(file, (percent) => {
 - [ ] 取消上传后调用 abort，MinIO 侧无残留分片（`mc ls --incomplete local/post`）。
 - [ ] 小于阈值的文件调用 `/multipart/init` 返回 `MULTIPART_NOT_REQUIRED`。
 - [ ] 用别人的 `objectName` 调 `/multipart/parts|complete|abort` 返回 403。
-- [ ] 头像直传后 `user_info.avatar` 更新，页面头像立即变化；旧头像对象被删除。
+- [ ] 头像直传后 `users.avatar` 更新，页面头像立即变化；旧头像对象被删除。
 - [ ] 头像超过 `max-size` 在 confirm 阶段被拒且对象被删除。
 
 CORS 预检可以用下面的命令快速确认（把 URL 换成 presign 返回的 `uploadUrl`）：

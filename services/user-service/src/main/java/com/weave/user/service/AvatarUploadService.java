@@ -5,7 +5,7 @@ package com.weave.user.service;
  * <p>
  * 签发（presign）已下放到 file-service 的公开接口（{@code POST /api/file/presign}，
  * {@code purpose=AVATAR}）；本服务只负责确认：把 {@code tmp/} 对象转正、复核类型与大小、
- * 写入 {@code user_info.avatar} 并删除旧头像。
+ * 写入 {@code users.avatar} 并删除旧头像。
  */
 public interface AvatarUploadService {
 
