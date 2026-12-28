@@ -11,6 +11,7 @@
 [![Redis](https://img.shields.io/badge/Redis-7%2B-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 [![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.x-FF6600?style=flat-square&logo=rabbitmq&logoColor=white)](https://www.rabbitmq.com/)
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch-7.17%2B-005571?style=flat-square&logo=elasticsearch&logoColor=white)](https://www.elastic.co/)
+[![License](https://img.shields.io/badge/License-Apache_2.0-D22128?style=flat-square&logo=apache&logoColor=white)](LICENSE)
 
 [快速开始](#快速开始) · [API 概览](#api-概览) · [关键设计](#关键设计) · [设计文档](docs/) · [问题反馈](https://github.com/Ducknights/Graduation-Design/issues)
 
@@ -626,7 +627,9 @@ mvn -pl services/post-service test -Dtest=PostServiceTest
 
 ## 许可证
 
-本仓库目前**未附带 LICENSE 文件**，默认保留所有权利（All rights reserved）。如需开源分发或二次开发，请先补充许可证（MIT 或 Apache-2.0 均可），并与代码中 OpenAPI 配置里声明的许可证保持一致。
+本项目采用 [Apache License 2.0](LICENSE) 开源，版权归 ducknights 所有（Copyright © 2026 ducknights）。
+
+你可以按照许可证条款使用、复制、修改、合并、发布、分发、再许可及销售本项目的副本。分发时请保留 [LICENSE](LICENSE) 及原有的版权、专利、商标和归属声明，并注明修改过的文件。本项目按“原样”提供，不附带任何明示或默示的保证；完整条款以 [LICENSE](LICENSE) 为准。
 
 ---
 
