@@ -2,7 +2,6 @@ package com.weave.user.controller;
 
 import com.weave.user.model.dto.AvatarConfirmDto;
 import com.weave.user.model.vo.UserInfoVo;
-import com.weave.user.service.AvatarUploadService;
 import com.weave.user.service.UserInfoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
@@ -25,7 +24,6 @@ import java.util.Set;
 public class UserInfoController {
 
     private final UserInfoService userInfoService;
-    private final AvatarUploadService avatarUploadService;
 
     /**
      * 根据ID获取用户信息的接口方法
@@ -84,7 +82,7 @@ public class UserInfoController {
     @PostMapping("/avatar/confirm")
     public ResponseEntity<ApiResult<String>> confirmAvatar(@RequestBody AvatarConfirmDto dto) {
         Long userId = SecurityUtils.getCurrentUserId();
-        String path = avatarUploadService.confirm(userId, dto == null ? null : dto.getObjectName());
+        String path = userInfoService.resolve(userId, dto == null ? null : dto.getObjectName());
         return ResponseEntity.ok(UserApiStatus.UPDATE_SUCCESS.response(path));
     }
 

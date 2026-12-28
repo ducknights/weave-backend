@@ -78,7 +78,7 @@
 
 ## 3. 内部接口契约
 
-前缀 `/internal/file`，只接受服务间调用（`X-Internal-Secret` = `weave.internal.secret`，未配置时放行并告警）。返回裸 DTO，不套 `ApiResult`（与仓库其它内部 Feign 接口一致）。
+前缀 `/internal/file`，只接受服务间 Feign 调用（`/health` 仅手工探活）。身份来自 gateway 写入、公共 `FeignRequestInterceptor` 透传的五个签名请求头，由 `HeaderFilter` 验签；不再使用 `X-Internal-Secret`。返回裸 DTO，不套 `ApiResult`（与仓库其它内部 Feign 接口一致）。
 
 | 方法 | 路径 | 入参 | 出参 |
 | --- | --- | --- | --- |

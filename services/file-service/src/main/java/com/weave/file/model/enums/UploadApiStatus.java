@@ -30,7 +30,6 @@ public enum UploadApiStatus implements ApiStatus {
     // 权限
     UNAUTHORIZED(401, "未授权"),
     FILE_ACCESS_DENIED(403, "无权操作该文件"),
-    INTERNAL_FORBIDDEN(403, "内部调用校验失败"),
 
     // 资源
     FILE_NOT_FOUND(404, "文件不存在或尚未上传完成"),

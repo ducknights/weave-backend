@@ -1,2 +1,3 @@
 com.weave.model.auto.CommonModelAutoConfiguration
 com.weave.model.auto.CommonOpenApiAutoConfiguration
+com.weave.model.auto.CommonFeignAutoConfiguration

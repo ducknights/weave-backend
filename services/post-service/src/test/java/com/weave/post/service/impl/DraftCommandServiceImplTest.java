@@ -1,8 +1,6 @@
 package com.weave.post.service.impl;
 
-import com.weave.model.constant.PostOperation;
 import com.weave.model.model.dto.file.FilePromoteItem;
-import com.weave.model.model.dto.file.FilePromoteRequest;
 import com.weave.post.exception.BusinessException;
 import com.weave.post.feign.UploadFeignClient;
 import com.weave.post.mapper.PostMapper;
@@ -93,29 +91,31 @@ class DraftCommandServiceImplTest {
     @Test
     @DisplayName("tmp/ Key 转正为正式 Key，顺序保持不变")
     void resolvePromotesTmpKey() {
-        when(uploadFeignClient.promote(any(FilePromoteRequest.class)))
+        when(uploadFeignClient.promote(anyList()))
                 .thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
 
         assertEquals(List.of(FINAL), draftCommandService.resolve(AUTHOR_ID, List.of(TMP)));
 
-        ArgumentCaptor<FilePromoteRequest> captor = ArgumentCaptor.forClass(FilePromoteRequest.class);
+        ArgumentCaptor<List<String>> captor = ArgumentCaptor.forClass(List.class);
         verify(uploadFeignClient).promote(captor.capture());
-        assertEquals(AUTHOR_ID, captor.getValue().userId());
-        assertEquals(List.of(TMP), captor.getValue().objectNames());
+        assertEquals(List.of(TMP), captor.getValue());
     }
 
     @Test
-    @DisplayName("已是正式 Key：不转正，原样返回（编辑时前端可能回传上次的 Key）")
+    @DisplayName("已是正式 Key：由 file-service 幂等确认后原样返回（编辑时前端可能回传上次的 Key）")
     void resolveKeepsFinalKey() {
+        when(uploadFeignClient.promote(any())).thenReturn(List.of(FilePromoteItem.success(FINAL, FINAL)));
+
         assertEquals(List.of(FINAL), draftCommandService.resolve(AUTHOR_ID, List.of(FINAL)));
-        verifyNoInteractions(uploadFeignClient);
     }
 
     @Test
     @DisplayName("混合输入：tmp 转正、正式 Key 保留，顺序不变")
     void resolveKeepsOrderForMixedInput() {
         String final2 = "7/b.png";
-        when(uploadFeignClient.promote(any())).thenReturn(List.of(FilePromoteItem.success(TMP, FINAL)));
+        when(uploadFeignClient.promote(any())).thenReturn(List.of(
+                FilePromoteItem.success(final2, final2),
+                FilePromoteItem.success(TMP, FINAL)));
 
         assertEquals(List.of(final2, FINAL), draftCommandService.resolve(AUTHOR_ID, List.of(final2, TMP)));
     }
@@ -128,22 +128,26 @@ class DraftCommandServiceImplTest {
     }
 
     @Test
-    @DisplayName("别人的 tmp/ 或正式 Key 拒绝，不发起转正")
+    @DisplayName("别人的 tmp/ 或正式 Key：file-service 判 403，映射为 FILE_ACCESS_DENIED")
     void resolveRejectsOtherUsersKey() {
+        when(uploadFeignClient.promote(any())).thenAnswer(invocation -> {
+            List<String> keys = invocation.getArgument(0);
+            return keys.stream().map(key -> FilePromoteItem.failure(key, 403)).toList();
+        });
+
         assertEquals(DraftApiStatus.FILE_ACCESS_DENIED,
                 assertThrows(BusinessException.class,
                         () -> draftCommandService.resolve(AUTHOR_ID, List.of("tmp/8/a.jpg"))).getStatus());
         assertEquals(DraftApiStatus.FILE_ACCESS_DENIED,
                 assertThrows(BusinessException.class,
                         () -> draftCommandService.resolve(AUTHOR_ID, List.of("8/a.jpg"))).getStatus());
-        verify(uploadFeignClient, never()).promote(any());
     }
 
     @Test
     @DisplayName("转正失败（临时对象不存在）映射为 FILE_NOT_FOUND")
     void resolveMapsPromoteFailure() {
         when(uploadFeignClient.promote(any()))
-                .thenReturn(List.of(FilePromoteItem.failure(TMP, 404, "文件不存在")));
+                .thenReturn(List.of(FilePromoteItem.failure(TMP, 404)));
 
         assertEquals(DraftApiStatus.FILE_NOT_FOUND,
                 assertThrows(BusinessException.class,

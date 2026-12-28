@@ -3,6 +3,7 @@ package com.weave.user.service.impl;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.weave.model.model.dto.UserBriefDto;
+import com.weave.model.model.dto.file.FilePromoteItem;
 import com.weave.model.util.CacheKeyUtil;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.annotation.RedisCacheable;
@@ -11,6 +12,7 @@ import com.weave.redis.util.RedisUtil;
 import com.weave.user.exception.BusinessException;
 import com.weave.user.feign.ClubFeignClient;
 import com.weave.user.feign.PostFeignClient;
+import com.weave.user.feign.UploadFeignClient;
 import com.weave.user.mapper.UserInfoMapper;
 import com.weave.user.model.constant.CacheSpec;
 import com.weave.user.model.dto.UpdateUserInfoDto;
@@ -24,6 +26,8 @@ import org.redisson.api.RedissonClient;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.StringUtils;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -38,7 +42,9 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
     private final MQUtil mqUtil;
     private final PostFeignClient postFeignClient;
     private final ClubFeignClient clubFeignClient;
+    private final UploadFeignClient uploadFeignClient;
     private final RedissonClient redissonClient;
+    private final TransactionTemplate transactionTemplate;
 
     /**
      * 根据用户ID集合批量获取用户信息
@@ -172,6 +178,13 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
     @Transactional
     @CacheEvict(value = CacheKey.USER_BRIEF_INFO, key = "#user.id")
     public UpdateUserInfoDto updateUser(UpdateUserInfoDto user) {
+        return updateUserInDatabase(user);
+    }
+
+    /**
+     * 只做本地库更新，调用方负责事务边界。
+     */
+    private UpdateUserInfoDto updateUserInDatabase(UpdateUserInfoDto user) {
         UserInfo userInfo = UserInfo.builder()
                 .id(user.getId())
                 .name(user.getName())
@@ -185,6 +198,84 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
             return user;
         }else {
             throw new BusinessException(UserApiStatus.DATABASE_ERROR);
+        }
+    }
+
+    /**
+     * 确认头像：远端转正成功后再写头像。
+     * <p>
+     * 转正必须留在数据库事务之外；这里不调用本 Bean 的 {@link #updateUser}，而是远程调用完成后再用
+     * {@link TransactionTemplate} 开启只包裹本地写库的事务，避免自调用绕过事务和缓存代理。
+     */
+    @Override
+    @CacheEvict(value = CacheKey.USER_BRIEF_INFO, key = "#userId")
+    public String resolve(Long userId, String objectName) {
+        if (userId == null) {
+            throw new BusinessException(UserApiStatus.UNAUTHORIZED);
+        }
+        if (!StringUtils.hasText(objectName) || objectName.contains("..")) {
+            throw new BusinessException(UserApiStatus.INVALID_PARAM);
+        }
+        requireOwned(objectName, userId);
+
+        String finalObjectName = isTmpKey(objectName) ? promote(userId, objectName) : objectName;
+        UpdateUserInfoDto update = UpdateUserInfoDto.builder()
+                .id(userId)
+                .avatar(finalObjectName)
+                .build();
+        transactionTemplate.executeWithoutResult(status -> updateUserInDatabase(update));
+
+        log.info("头像直传确认完成: userId={}, objectName={}", userId, finalObjectName);
+        return finalObjectName;
+    }
+
+    /**
+     * 确定最终头像 Key：{@code tmp/} 开头的先转正，已经是正式 Key 的直接沿用（重复确认幂等）。
+     */
+    private String promote(Long userId, String objectName) {
+        List<FilePromoteItem> items;
+        try {
+            items = uploadFeignClient.promote(List.of(objectName));
+        } catch (BusinessException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("头像转正调用失败: userId={}, objectName={}", userId, objectName, e);
+            throw new BusinessException(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE);
+        }
+        if (items == null || items.size() != 1 || items.get(0) == null
+                || !items.get(0).succeeded() || items.get(0).finalObjectName() == null) {
+            throw mapPromoteFailure(items);
+        }
+        return items.get(0).finalObjectName();
+    }
+
+    private BusinessException mapPromoteFailure(List<FilePromoteItem> items) {
+        if (items == null || items.isEmpty() || items.get(0) == null) {
+            return new BusinessException(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE);
+        }
+        Integer code = items.get(0).code();
+        if (code == null) {
+            return new BusinessException(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE);
+        }
+        return switch (code) {
+            case 404 -> new BusinessException(UserApiStatus.AVATAR_NOT_UPLOADED);
+            case 403 -> new BusinessException(UserApiStatus.NOT_OWNER);
+            case 400 -> new BusinessException(UserApiStatus.AVATAR_FORMAT_ERROR);
+            default -> new BusinessException(UserApiStatus.AVATAR_UPLOAD_UNAVAILABLE);
+        };
+    }
+
+    private boolean isTmpKey(String objectName) {
+        return objectName.startsWith("tmp/");
+    }
+
+    /**
+     * Key 必须落在当前用户自己的命名空间下（{@code tmp/{userId}/...} 或 {@code {userId}/...}）
+     */
+    private void requireOwned(String objectName, Long userId) {
+        String expected = isTmpKey(objectName) ? "tmp/" + userId + "/" : userId + "/";
+        if (!objectName.startsWith(expected)) {
+            throw new BusinessException(UserApiStatus.NOT_OWNER);
         }
     }
 }
