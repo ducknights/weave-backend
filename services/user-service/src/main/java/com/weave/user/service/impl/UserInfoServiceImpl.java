@@ -2,29 +2,26 @@ package com.weave.user.service.impl;
 
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.fasterxml.jackson.core.type.TypeReference;
-import com.weave.model.model.ApiResult;
-import com.weave.model.model.dto.AuthUserDto;
-import com.weave.model.model.dto.PostDetailVo;
 import com.weave.model.model.dto.UserBriefDto;
 import com.weave.model.util.CacheKeyUtil;
 import com.weave.rabbitmq.util.MQUtil;
 import com.weave.redis.annotation.RedisCacheable;
-import com.weave.redis.bloom.BloomResource;
-import com.weave.redis.bloom.BloomService;
 import com.weave.redis.constant.CacheKey;
 import com.weave.redis.util.RedisUtil;
+import com.weave.user.exception.BusinessException;
+import com.weave.user.feign.ClubFeignClient;
 import com.weave.user.feign.PostFeignClient;
 import com.weave.user.mapper.UserInfoMapper;
 import com.weave.user.model.constant.CacheSpec;
 import com.weave.user.model.dto.UpdateUserInfoDto;
 import com.weave.user.model.entity.UserInfo;
+import com.weave.user.model.eunms.UserApiStatus;
 import com.weave.user.model.vo.UserInfoVo;
 import com.weave.user.service.UserInfoService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.log4j.Log4j2;
 import org.redisson.api.RedissonClient;
 import org.springframework.cache.annotation.CacheEvict;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,8 +37,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
     private final RedisUtil redisUtil;
     private final MQUtil mqUtil;
     private final PostFeignClient postFeignClient;
+    private final ClubFeignClient clubFeignClient;
     private final RedissonClient redissonClient;
-    private final BloomService bloomService;
 
     /**
      * 根据用户ID集合批量获取用户信息
@@ -138,25 +135,6 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
     }
 
     /**
-     * 创建用户
-     * @param userDto 用户信息
-     * @return 返回创建的用户信息
-     */
-    @Override
-    @CacheEvict(value = CacheKey.USER_BRIEF_INFO, key = "#userDto.id")
-    public UserInfo createUser(AuthUserDto userDto) {
-        UserInfo user =UserInfo.builder()
-                .id(userDto.id())
-                .name("用户"+userDto.id())
-                .email(userDto.email())
-                .build();
-        userInfoMapper.insert(user);
-        // 登记到布隆过滤器：网关的 /api/user/{id}/info、/detail 依赖它挡穿透
-        bloomService.markCreated(BloomResource.USER, user.getId());
-        return user;
-    }
-
-    /**
      * 根据用户ID获取用户信息
      * @param id 用户ID
      * @return 返回用户信息
@@ -170,8 +148,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
     @Override
     public UserInfoVo getUserInfoDtoById(Long id) {
         UserInfoVo vo = userInfoMapper.selectUserInfoById(id);
-        ResponseEntity<ApiResult<List<PostDetailVo>>> postsResponse = postFeignClient.getPostsByUser(id);
-        List<PostDetailVo> posts = Objects.requireNonNull(postsResponse.getBody()).data();
+        Integer postCount = postFeignClient.getPostCountByUser(id);
+        Integer joinCount = clubFeignClient.getJoinedCountByUser(id);
         return UserInfoVo.builder()
                 .id(vo.getId())
                 .name(vo.getName())
@@ -180,7 +158,8 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
                 .motto(vo.getMotto())
                 .fansCont(vo.getFansCont())
                 .followCont(vo.getFollowCont())
-                .postCont(posts != null ? posts.size() : 0)
+                .postCont(postCount)
+                .joinedClubCont(joinCount)
                 .build();
     }
 
@@ -205,7 +184,7 @@ public class UserInfoServiceImpl extends ServiceImpl<UserInfoMapper, UserInfo> i
         if(userInfoMapper.updateInfo(userInfo) > 0){
             return user;
         }else {
-            throw new RuntimeException("用户信息更新失败");
+            throw new BusinessException(UserApiStatus.DATABASE_ERROR);
         }
     }
 }

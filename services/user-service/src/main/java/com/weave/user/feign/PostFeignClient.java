@@ -1,22 +1,22 @@
 package com.weave.user.feign;
 
 import com.weave.model.model.dto.PostDetailVo;
-import com.weave.model.model.ApiResult;
-//import com.weave.user.feign.fallback.PostFeignClientFallbackFactory;
+import com.weave.user.feign.fallback.PostFeignClientFallbackFactory;
 import org.springframework.cloud.openfeign.FeignClient;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
 import java.util.List;
-import java.util.Set;
 
 /**
  * 帖子服务远程调用接口
  */
-@FeignClient(name = "post-service", path = "/api/post")
+@FeignClient(
+        name = "post-service",
+        path = "/api/post",
+        fallbackFactory = PostFeignClientFallbackFactory.class)
 public interface PostFeignClient {
 
     /**
@@ -24,8 +24,8 @@ public interface PostFeignClient {
      * @param userId 用户ID
      * @return 帖子列表
      */
-    @GetMapping("/user/{userId}")
-    ResponseEntity<ApiResult<List<PostDetailVo>>> getPostsByUser(@PathVariable Long userId);
+    @GetMapping("/internal/postCount/{userId}")
+    Integer getPostCountByUser(@PathVariable Long userId);
 
     /**
      * 根据ID列表批量获取帖子

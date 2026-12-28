@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
  */
 @Data
 @Builder
-@TableName("user_info")
+@TableName("users")
 public class UserInfo {
     @TableId(type = IdType.AUTO)
     private Long id;

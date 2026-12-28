@@ -126,9 +126,8 @@ cd services/recommend-service; mvn spring-boot:run
 ```
 
 - [ ] `post-service`（4700）
-- [ ] `user-service`（4100，取消点赞要用它维护 Redis 集合，建议一起起）
+- [ ] `user-service`（4100，已包含登录/注册认证；取消点赞也由它维护 Redis 集合，建议一起起）
 - [ ] `club-service`（4500，热门列表拼社团名用，缺了会降级）
-- [ ] `auth-service`（4000，登录拿 token 用）
 - [ ] `gateway`（80，需要管理员权限；80 被占用就把 `gateway/src/main/resources/application.yml` 里的 `server.port` 改成 8080）
 
 - [ ] Nacos 控制台 <http://localhost:8848/nacos> → 服务列表里能看到 `recommend-service`、`post-service`
@@ -196,7 +195,7 @@ curl.exe -s "http://localhost:80/api/post/hot?pageNum=99&pageSize=10"
 
 ```sql
 SELECT post_id FROM `weave-post`.`post` WHERE status = 1 LIMIT 5;
-SELECT id, email FROM `weave-user`.`user_info` LIMIT 5;
+SELECT id, email FROM `weave-user`.`users` LIMIT 5;
 ```
 
 - [ ] 登录拿 token（PowerShell 用 `Invoke-RestMethod`，避免 curl 的引号转义坑）：

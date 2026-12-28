@@ -30,7 +30,7 @@
 ② 前端 → PUT tmp/... → 对象存储（字节不过网关、不过业务服务）
 ③ 前端 → 保存草稿 / 头像 confirm（业务服务）
          └─ 调 file-service /internal/file/promote：copy tmp/{userId}/... → {userId}/...
-         └─ stat 复核 → 本地事务写 post_resource / user_info.avatar
+         └─ stat 复核 → 本地事务写 post_resource / users.avatar（账号单表合并后）
 ④ tmp/ 下未转正对象 → 桶生命周期（默认 1 天）自动删除
 ```
 
@@ -102,7 +102,7 @@
 | 服务 | 接口 | 行为 |
 | --- | --- | --- |
 | 内容服务 | `POST /api/draft`、`PUT /api/draft/{id}` | 先 `resolve`（转正 + 校验 + 登记 PENDING），再本地事务写 `post_resource` 并 `markReferenced` |
-| 用户服务 | `POST /api/user/avatar/confirm` | 转正 → 写 `user_info.avatar`（不碰对象存储、不删旧头像） |
+| 用户服务 | `POST /api/user/avatar/confirm` | 转正 → 写 `users.avatar`（不碰对象存储、不删旧头像） |
 
 - 草稿接口的请求体仍是 `{title, content, clubId, resourcesPath|resPath}`；`resourcesPath`/`resPath`
   里可以混着 `tmp/` Key 与正式 Key（重复保存、旧数据），服务端逐项处理。
@@ -200,5 +200,5 @@ weave:
 - [ ] 手工：直传后不保存，等（或手工触发）生命周期，确认 `tmp/` 对象被清。
 - [ ] 手工：重复保存同一批临时 Key 两次，不报错、不产生第二个对象（转正幂等）。
 - [ ] 手工：伪造他人 `tmp/` Key 保存，返回 403 `FILE_ACCESS_DENIED`。
-- [ ] 手工：`POST /api/file/avatar/presign` → 直传 → confirm → `user_info.avatar` 为 `{userId}/{uuid}.{ext}`。
+- [ ] 手工：`POST /api/file/avatar/presign` → 直传 → confirm → `users.avatar` 为 `{userId}/{uuid}.{ext}`。
 - [ ] 部署：`minio-init.sh` 在全新桶上可重复执行。

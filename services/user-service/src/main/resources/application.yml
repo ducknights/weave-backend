@@ -61,3 +61,10 @@ mybatis-plus:
     log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
   configuration-properties:
     map-underscore-to-camel-case: true
+
+# 账号认证：登录与刷新令牌由本服务签发，内部签名用于接收网关传递的用户头
+weave:
+  jwt:
+    secret: ${JWT_SECRET}
+  internal:
+    secret: ${INTERNAL_SECRET}
