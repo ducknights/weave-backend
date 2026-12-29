@@ -11,16 +11,11 @@ import org.springframework.stereotype.Component;
 /**
  * Socket.IO 握手鉴权。
  * <p>
- * <b>无状态</b>：只校验 JWT 的签名与有效期，不查 Redis。
- * 这与网关 {@code JwtFilter} 用的是同一套规则 —— 登录后用户信息全部放在 token 里，
- * Redis 已经不再缓存 {@code user:authorities}，所以这里也不能再去查它。
- * <p>
  * token 支持两种传法，浏览器和原生客户端都能用：
  * <ol>
  *   <li>握手 URL 查询参数：{@code /socket.io/?token=xxx}</li>
  *   <li>请求头：{@code Authorization: Bearer xxx}</li>
  * </ol>
- * 注意：校验只发生在<b>握手时</b>。连接建立后 token 过期，连接不会自动断开。
  */
 @Log4j2
 @Component

@@ -14,8 +14,17 @@ import java.io.Serializable;
 @NoArgsConstructor
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class UserBriefDto implements Serializable {
+    /**
+     * 用户ID
+     */
     private Long id;
+    /**
+     * 用户名称
+     */
     private String name;
+    /**
+     * 用户头像
+     */
     private String avatar;
 
     /**

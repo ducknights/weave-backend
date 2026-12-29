@@ -2,64 +2,67 @@ spring:
   cloud:
     gateway:
       routes: # 路由配置
-        # 私信域（im-service）：会话、消息、已读
+        # 私信服务
         - id: im-service
           uri: lb://im-service
           predicates:
             - Path=/api/im/**
 
-        # 通知域已拆为独立服务与独立库（见 docs/notification-im-split.md）
+        # 通知服务
         - id: notification-service
           uri: lb://notification-service
           predicates:
             - Path=/api/notification/**
 
-        # 内容服务：原 post-service + draft-service 合并（投稿/审核/已发布内容同库同进程）
-        # 前端契约不变：/api/post/**、/api/posts/**、/api/draft/** 都指向同一个实例
+        # 内容服务
         - id: post-service
           uri: lb://post-service
           predicates:
             - Path=/api/post/**,/api/posts/**,/api/draft/**
 
-        # 文件服务：所有资源（帖子图片/视频、头像）的读 URL 签名都从这里签发
-        # 上传 URL 的签发是服务间调用（/internal/file/**），不经过网关
+        # 文件服务
         - id: file-service
           uri: lb://file-service
           predicates:
             - Path=/api/file/**
 
+        # 社团服务
         - id: club-service
           uri: lb://club-service
           predicates:
             - Path=/api/club/**,/api/member/**,/api/activity/**
 
-        # 账号域：认证（登录/注册/令牌/找回密码）+ 用户资料/关系/互动已合并
+        # 用户服务
         - id: user-service
           uri: lb://user-service
           predicates:
             - Path=/api/auth/**,/api/user/**,/api/users/**
 
+        # 评论服务
         - id: comment-service
           uri: lb://comment-service
           predicates:
             - Path=/api/comment/**
 
+        # rag服务
         - id: rag-service
           uri: lb://rag-service
           predicates:
             - Path=/api/rag/**
 
+#       # 推荐服务
         - id: recommend-service
           uri: lb://recommend-service
           predicates:
             - Path=/api/recommend/**
 
+        # 搜索服务
         - id: search-service
           uri: lb://search-service
           predicates:
             - Path=/api/search/**
 
-        # WebSocket 握手：直连 Socket.IO 端口，私信与通知共用这一条长连接
+        # WebSocket 握手
         - id: message-websocket
           uri: http://localhost:4302
           predicates:

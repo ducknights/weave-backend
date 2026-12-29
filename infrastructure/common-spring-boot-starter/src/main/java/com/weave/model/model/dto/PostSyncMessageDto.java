@@ -10,8 +10,12 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class PostSyncMessageDto {
-    // 操作类型
+    /**
+     * 操作类型
+     */
     private String operation;
-    // 数据
+    /**
+     * 帖子数据
+     */
     private SearchDocumentDto data;
 }

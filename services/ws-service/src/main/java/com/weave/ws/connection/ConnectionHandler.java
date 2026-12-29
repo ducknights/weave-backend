@@ -3,7 +3,6 @@ package com.weave.ws.connection;
 import com.corundumstudio.socketio.SocketIOClient;
 import com.corundumstudio.socketio.annotation.OnConnect;
 import com.corundumstudio.socketio.annotation.OnDisconnect;
-import com.weave.model.constant.PushEvent;
 import com.weave.ws.auth.SocketAuthenticator;
 import com.weave.ws.online.OnlineStateService;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +20,14 @@ import java.time.Instant;
 @RequiredArgsConstructor
 public class ConnectionHandler {
 
-    /** 断连后等待多久再判定离线，防止"重连瞬间被误判下线" */
+    /**
+     * 断连后等待多久再删除在线状态，防止"重连瞬间被误判下线"
+     */
     private static final long OFFLINE_CHECK_DELAY_SECONDS = 5L;
+    /**
+     * 用户连接key
+     */
+    public static final String USER_ID = "userId";
 
     private final ConnectionRegistry connectionRegistry;
     private final OnlineStateService onlineStateService;
@@ -38,7 +43,7 @@ public class ConnectionHandler {
             client.disconnect();
             return;
         }
-        client.set(PushEvent.USER_ID, userId);
+        client.set(USER_ID, userId);
         connectionRegistry.add(userId, client);
         onlineStateService.markOnline(userId);
         log.info("用户上线: userId={}, sessionId={}", userId, client.getSessionId());
@@ -46,7 +51,7 @@ public class ConnectionHandler {
 
     @OnDisconnect
     public void onDisconnect(SocketIOClient client) {
-        Long userId = client.get(PushEvent.USER_ID);
+        Long userId = client.get(USER_ID);
         if (userId == null) {
             return;
         }
