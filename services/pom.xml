@@ -23,7 +23,7 @@
         <module>file-service</module>
         <module>comment-service</module>
         <module>recommend-service</module>
-        <module>rag-service</module>
+        <module>assistant-service</module>
     </modules>
 
     <artifactId>services</artifactId>

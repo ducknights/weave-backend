@@ -2,7 +2,7 @@
 
 # 纹理 Weave · Backend
 
-**校园社团交流平台的后端：Spring Cloud 微服务 + 事件驱动 + RAG 智能问答**
+**校园社团交流平台的后端：Spring Cloud 微服务 + 事件驱动 + LLM Wiki 智能助手**
 
 [![Java](https://img.shields.io/badge/Java-22-ED8B00?style=flat-square&logo=openjdk&logoColor=white)](https://openjdk.org/)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.4-6DB33F?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
@@ -19,9 +19,9 @@
 
 > 「纹理」是一个面向校园的社团交流平台：社团、活动、帖子、评论、私信、搜索与智能问答在同一个平台里连成一条完整链路。本仓库是它的后端，前端单独维护。
 
-- **规模**：1 个 API 网关 + 11 个 Java 业务服务 + 1 个 Python RAG 服务 + 7 个自研 Starter
+- **规模**：1 个 API 网关 + 11 个 Java 业务服务 + 1 个 Python 离线文档工具 + 7 个自研 Starter
 - **形态**：Spring Cloud Alibaba（Nacos / Gateway / Sentinel）微服务，MySQL 按服务拆库，MongoDB 存评论，Redis 做缓存与布隆过滤器，RabbitMQ 解耦异步链路
-- **状态**：核心链路已跑通并通过完整构建（`mvn -DskipTests install`）；RAG 为可选模块，测试以单元测试为主
+- **状态**：核心链路已跑通并通过完整构建（`mvn -DskipTests install`）；`assistant-service` 的知识层重构中，旧 RAG 链路已下线
 
 ---
 
@@ -37,7 +37,7 @@
 
 1. **社团信息散落在群聊里** —— 社团主页、成员、活动统一建模，活动按周聚合展示；
 2. **内容与讨论缺少沉淀** —— 帖子、树形评论、点赞收藏、搜索与推荐构成可检索的内容池；
-3. **问答依赖人工** —— 用 RAG 把学校的培养方案、学分规则、体测标准等文档变成可追问的知识库。
+3. **问答依赖人工** —— 把学校的培养方案、学分规则、体测标准等文档离线编译成 wiki，在线读页作答；活动等实时信息走工具查询。
 
 在工程上，它也是一份「微服务怎么做取舍」的实践记录：认证只做在网关、下游只信签名头；内容服务合并后同库同事务；账号服务的认证与资料合为单库单表；文件上传改成浏览器直传；缓存穿透用布隆过滤器兜底。相关决策与踩坑都写在 [docs/](docs/) 里，README 只保留结论。
 
@@ -59,7 +59,7 @@
 | 推荐 | 热门榜（时间窗 + 权重）与 item-based 协同过滤，消费用户行为消息 | `recommend-service` |
 | 消息 | 私信：Socket.IO 双向推送、会话列表、历史消息分页、已读回执、多实例推送；通知：点赞 / 收藏 / 评论 / 回复 / 关注 / 审核结果，聚合去重、未读数分组 | `message-service` |
 | 文件 | 预签名直传、大文件分片、类型 / 大小 / 有效期策略、配额、读 URL 统一签名 | `file-service` |
-| 智能问答 | gRPC 流式调用 Python 端 RAG，SSE 返回，向量检索 + LLM 生成 | `rag-service`、`rag-py-service` |
+| 智能问答 | 读离线编译的 wiki 选页作答，实时信息（活动）走工具查询，SSE 流式返回 | `assistant-service`、`club-service`（活动） |
 | 网关 | 路由、JWT 鉴权、白名单、Sentinel 限流熔断、布隆过滤器防穿透 | `gateway` |
 
 ---
@@ -80,17 +80,14 @@ flowchart TB
         SEARCH["search-service :4600"]
         REC["recommend-service :4800"]
         CHAT["message-service :4300<br/>私信 + 通知<br/>Socket.IO :4302"]
-        RAG["rag-service :4900"]
+        ASSIST["assistant-service :4900<br/>知识问答 / 工具调用"]
         CAPTCHA["captcha-service<br/>无 HTTP 端口（MQ Worker）"]
     end
 
-    RAGPY["rag-py-service<br/>gRPC :6666"]
-
     Client -->|"HTTP /api/**"| GW
     Client -.->|"WebSocket /socket.io/**"| GW
-    GW --> USER & POST & FILE & CMT & CLUB & SEARCH & REC & RAG & CHAT
+    GW --> USER & POST & FILE & CMT & CLUB & SEARCH & REC & ASSIST & CHAT
     USER -.->|"经 RabbitMQ 触发"| CAPTCHA
-    RAG -->|gRPC 流式| RAGPY
 ```
 
 **一次请求怎么走：**
@@ -113,8 +110,8 @@ flowchart TB
 | `recommend-service` | 4800 | 热门榜、协同过滤、行为消息消费 | MySQL `weave-recommend`、Redis、RabbitMQ |
 | `message-service` | 4300 / 4302 | 私信域（`/api/im/**`）与通知域（`/api/notification/**`），共用一条 Socket.IO 长连接 | MySQL `weave-message`、Redis、RabbitMQ |
 | `captcha-service` | — | 消费验证码 / 重置密码消息并发送邮件（非 Web 应用） | RabbitMQ、Redis、SMTP |
-| `rag-service` | 4900 | 对外 SSE 接口、gRPC 客户端 | `rag-py-service`（经 Nacos 发现） |
-| `rag-py-service` | gRPC 6666 | 文档分块、向量检索、LLM 生成、注册为 Nacos 服务 `rag-engine` | Chroma 本地向量库、LLM API |
+| `assistant-service` | 4900 | 对外 SSE 接口：读 wiki 选页 + 实时工具调用 + LLM 流式生成（重构中） | wiki 只读快照、`club-service`（活动查询）、LLM API |
+| ~~`rag-py-service`~~ | — | **已迁出**：离线文档处理与知识编译移到独立仓库 [`weave-wiki`](https://github.com/ducknights/weave-wiki) | — |
 
 ### 异步链路
 
@@ -202,8 +199,8 @@ weave-backend/
 │   ├── post-service/                         # 4700（帖子 + 草稿审核，原 draft-service 已合并）
 │   ├── file-service/                         # 4702
 │   ├── recommend-service/                    # 4800
-│   ├── rag-service/                          # 4900（gRPC 客户端 + SSE）
-│   └── rag-py-service/                       # Python：分块 / 向量化 / 检索 / 生成
+│   ├── assistant-service/                          # 4900（gRPC 客户端 + SSE）
+│   └── （知识层已迁出至独立仓库 weave-wiki）
 │
 ├── docs/                                     # 设计记录、SQL、验收清单
 │   ├── file-service.md                       # 文件控制面实施记录
@@ -240,7 +237,7 @@ weave-backend/
 | MongoDB | 6+ | 评论必需 | 评论服务 |
 | Elasticsearch | 7.17+ 或 8.x | 搜索必需 | **需安装与 ES 版本一致的 IK 分词器** |
 | MinIO | 任意稳定版 | 文件/头像必需 | SDK 8.6.0 |
-| Python | 3.10+ | RAG 必需 | 仅 `rag-py-service` |
+| Python | 3.11+ | 仅离线工具需要 | 已迁出，见 `weave-wiki` 仓库 |
 | Zipkin | 最新稳定版 | 可选 | 不启动时建议关闭 tracing |
 | Sentinel Dashboard | 1.8.x | 可选 | 网关限流规则可视化配置 |
 
@@ -413,7 +410,7 @@ mvn -pl services/search-service spring-boot:run
 mvn -pl services/recommend-service spring-boot:run
 mvn -pl services/message-service spring-boot:run
 mvn -pl services/captcha-service spring-boot:run
-mvn -pl services/rag-service spring-boot:run
+mvn -pl services/assistant-service spring-boot:run
 
 # 网关（最后启动）
 mvn -pl gateway spring-boot:run
@@ -447,25 +444,17 @@ curl -X POST http://localhost/api/auth/login \
 
 **Swagger UI**：每个 Web 服务自带，地址为 `http://localhost:<端口>/swagger-ui/index.html`（端口见上方[服务一览](#服务一览)）；`captcha-service` 是非 Web 应用，没有文档页。
 
-### 8. RAG Python 端（可选）
+### 8. 知识库与离线工具（已迁出）
 
-智能问答依赖 `rag-py-service`，需要额外准备 Python 环境：
+知识层已独立成仓库：**<https://github.com/ducknights/weave-wiki>**
 
-```bash
-cd services/rag-py-service
+那里包含：学生手册原件与转换产物（`sources/`、`raw/`）、14 页 wiki（`pages/`）、
+45 题评测集（`eval/`）、关键表审计报告（`audit/`），以及离线工具
+`tools/pdf2md.py`、`audit_tables.py`、`flowchart2mermaid.py`、`audit-wiki.mjs`。
 
-python -m venv .venv
-# Windows: .venv\Scripts\activate    macOS / Linux: source .venv/bin/activate
-pip install -r requirements.txt
-
-python scripts/download_model.py   # 下载 bge-small-zh-v1.5 到 models/（约 100 MB）
-python scripts/ingest.py           # 用 data/vector_store/chunks.json 构建 Chroma 向量库
-python -m src.server               # 启动 gRPC 服务（6666）并注册到 Nacos
-```
-
-- LLM 用 OpenAI 兼容协议，默认指向 DeepSeek；Key 写在 `services/rag-py-service/.venv/.env` 的 `OPENAI_API_KEY`（`config/llm_config.py` 固定读取该路径）。
-- `data/documents/` 里是学校文档，分块结果 `chunks.json` 未入库，需先用 `pdf_loader` + `chunker.save_chunks` 生成；`models/`、向量库目录同样被 `.gitignore` 忽略。
-- 服务名与端口在 `config/nacos_config.py`（`rag-engine` / `6666`），Java 端通过 `discovery:///rag-engine` 发现；只想单独调试可加 `--no-nacos`。
+- 本仓库不再包含 Python 代码与文档数据；
+- `assistant-service` 运行期通过**只读挂载**读取该仓库（`docker-compose` 挂 `./data/weave-wiki:/app/wiki:ro`）；
+- 需要重新转换文档时，在 `weave-wiki` 仓库内按它的 `README.md` 执行（Python 3.11+、`pip install -r tools/requirements.txt`）。
 
 ---
 
@@ -528,7 +517,7 @@ python -m src.server               # 启动 gRPC 服务（6666）并注册到 Na
 | 私信 | `GET /api/im/conversations`、`GET /api/im/conversation/{id}/messages`、`WS /socket.io` | 会话列表、历史消息、实时收发 |
 | 通知 | `GET /api/notification/list`、`GET /api/notification/unread-count`、`POST /api/notification/read`、`POST /api/notification/read-all` | 通知列表（游标分页）、未读分组、标记已读 |
 | 文件 | `GET /api/file/url`、`POST /api/file/urls` | 签发读 URL（单个 / 批量） |
-| 问答 | `POST /api/rag/ask/stream` | SSE 流式回答 |
+| 问答 | `POST /api/assistant/ask/stream` | SSE 流式回答 |
 
 > 服务间内部接口（`/internal/file/**`）只在集群内调用，不经过网关。
 
@@ -602,7 +591,7 @@ mvn -pl services/post-service test -Dtest=PostServiceTest
 - [x] 实时私信（Socket.IO）
 - [x] 文件预签名直传与分片上传
 - [x] 网关鉴权、限流熔断、布隆防穿透
-- [x] RAG 智能问答（gRPC + SSE）
+- [x] 智能问答链路重构：`rag-service` → `assistant-service`（wiki 选页 + 工具调用）
 - [x] 分布式链路追踪（Zipkin）
 - [ ] 通知中心（站内信 / 系统通知）
 - [ ] 管理后台
