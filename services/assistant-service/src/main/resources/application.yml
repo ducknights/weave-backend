@@ -1,0 +1,12 @@
+server:
+  port: 4900
+
+spring:
+  profiles:
+    active: dev
+  application:
+    name: assistant-service
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR}
